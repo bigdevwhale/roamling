@@ -61,9 +61,9 @@ import app.roamling.ui.theme.T
 import kotlin.math.max
 
 /** A sheet of parchment in a pixel frame: a hard shadow below, a thin ink border, small corners. */
-fun Modifier.card(r: Dp = 10.dp, color: Color? = null) = this
-    .drawBehind { drawRoundRect(C.frame, topLeft = Offset(0f, 3.dp.toPx()), size = size, cornerRadius = androidx.compose.ui.geometry.CornerRadius(8.dp.toPx())) }
-    .clip(RoundedCornerShape(8.dp)).background(color ?: C.card).border(1.5.dp, C.frame, RoundedCornerShape(8.dp))
+fun Modifier.card(r: Dp = 10.dp, color: Color? = null, edge: Color? = null) = this
+    .drawBehind { drawRoundRect(edge ?: C.frame, topLeft = Offset(0f, 3.dp.toPx()), size = size, cornerRadius = androidx.compose.ui.geometry.CornerRadius(8.dp.toPx())) }
+    .clip(RoundedCornerShape(8.dp)).background(color ?: C.card).border(if (edge != null) 2.5.dp else 1.5.dp, edge ?: C.frame, RoundedCornerShape(8.dp))
 
 /** A raised button face: its colour, and a darker lip along the bottom. */
 fun Modifier.bevel(color: Color, on: Boolean = true) = this

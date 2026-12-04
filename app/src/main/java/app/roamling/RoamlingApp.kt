@@ -8,6 +8,7 @@ import app.roamling.data.Pet
 import app.roamling.data.Resident
 import app.roamling.data.SettingsStore
 import app.roamling.domain.Catalog
+import app.roamling.domain.Finds
 import app.roamling.domain.FogStore
 import app.roamling.domain.Growth
 import app.roamling.domain.Lang
@@ -104,6 +105,18 @@ class AppContainer(context: Context) {
         if (dao.grant(Entry("pat:${p.id}:${dayOf(now)}", now, 0)) == -1L) return@withLock false
         dao.pet(p.id)?.let { dao.update(it.copy(bond = (it.bond + Growth.PAT_BOND).coerceAtMost(10.0))) }
         true
+    }
+
+    /** Gives [f] to [p] (#16): each find once, one gift per companion a day. The warmth added, or null. */
+    suspend fun give(p: Pet, f: app.roamling.data.Find): Double? = lock.withLock {
+        if (p.stage <= 0) return@withLock null
+        val now = System.currentTimeMillis()
+        if (Finds.givenTo(dao.entryList().map { it.ref }, f.id) != null) return@withLock null
+        if (dao.grant(Entry(Finds.treatRef(p.id, dayOf(now)), now, 0)) == -1L) return@withLock null
+        dao.grant(Entry(Finds.givenRef(f.id, p.id), now, 0))
+        val warm = if (Finds.taste(f.item) == Growth.loves(p)) Finds.GIFT_LOVED else Finds.GIFT_BOND
+        dao.pet(p.id)?.let { dao.update(it.copy(bond = (it.bond + warm).coerceAtMost(10.0))) }
+        warm
     }
 
     /**

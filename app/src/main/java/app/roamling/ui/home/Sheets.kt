@@ -166,13 +166,17 @@ fun questProgress(d: Data, q: Quest): Float {
 
 fun questClaimed(d: Data, q: Quest) = d.entries.any { it.ref == "quest:${questRange(d, q).first}:${q.ref}" }
 
+/** Tasks done whose cones are still waiting to be taken, today's and this week's (#17). */
+fun questsReady(d: Data, weekly: Boolean? = null) = (if (weekly == true) emptyList() else d.dailyQuests).plus(if (weekly == false) emptyList() else Quest.weekly(d.monday))
+    .count { questProgress(d, it) >= 1f && !questClaimed(d, it) }
+
 @Composable
 fun QuestSheet(d: Data, nav: Nav) {
     val c = LocalContext.current.container
     var tab by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
     Sheet({ nav.sheet = null }) {
         Text(tr("Задания", "Tasks"), style = T.h2)
-        app.roamling.ui.components.Segments(listOf(tr("Сегодня", "Today"), tr("Неделя", "This week")), tab, Modifier.padding(top = 8.dp)) { tab = it }
+        app.roamling.ui.components.Segments(listOf(tr("Сегодня", "Today") + if (questsReady(d, false) > 0) " •" else "", tr("Неделя", "This week") + if (questsReady(d, true) > 0) " •" else ""), tab, Modifier.padding(top = 8.dp)) { tab = it }
         Text(if (tab == 0) tr("Три задания на день: по 10 шишек и немного роста вожаку. Завтра будут новые.", "Three tasks a day: 10 cones each and a little growth for the leader. New ones tomorrow.")
             else tr("Три задания на неделю: по 30 шишек и рывок роста вожаку. В понедельник появятся новые.", "Three tasks a week: 30 cones each and a growth boost for the leader. New ones on Monday."),
             style = T.small, modifier = Modifier.padding(top = 8.dp))
@@ -181,7 +185,7 @@ fun QuestSheet(d: Data, nav: Nav) {
         list.forEach { q ->
             val pr = questProgress(d, q)
             val claimed = questClaimed(d, q)
-            Column(Modifier.fillMaxWidth().padding(vertical = 5.dp).card().padding(12.dp)) {
+            Column(Modifier.fillMaxWidth().padding(vertical = 5.dp).card(edge = if (pr >= 1f && !claimed) C.gold else null).padding(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Ico("scroll", 28.dp)
                     Column(Modifier.weight(1f).padding(start = 8.dp)) {

@@ -6,6 +6,21 @@ line "<!-- tg", then 2-4 short lines in Russian for users (what is new, what is 
 then close it like any HTML comment. The release notes carry it, and the chat bot posts those lines.
 -->
 
+## [1.4.0] - 2026-12-04
+
+### Added
+- **Where am I (#18):** a target button on the map brings it back to you, close enough to see the street, and follows you again.
+- **Tasks waiting to be claimed light up (#17):** when a task is done but its cones aren't taken, the Tasks tile on the rest stop glows gold with "to claim: N", the finished cards are framed in gold and the tab gets a dot.
+- **Finds can be given (#16):** a companion's page has a Gifts block – one find a day; a find of the taste it loves warms it by a whole heart, any other by half. The journal shows who each find was given to.
+- **Swipe through companions (#15):** swipe the picture on a companion's page, or tap the names below it, to go to the next one from the den (or the backpack) – pat them all in turn.
+
+<!-- tg
+На карте появилась кнопка «где я» – она возвращает карту к вам.
+Выполненные, но не забранные задания теперь подсвечиваются золотом.
+Находки можно дарить зверятам – раз в день, любимое греет сильнее.
+На странице зверька можно свайпать к следующему, чтобы погладить всех по очереди.
+-->
+
 ## [1.3.1] - 2026-11-29
 
 ### Fixed

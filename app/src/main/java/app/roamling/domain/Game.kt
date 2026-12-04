@@ -244,6 +244,24 @@ object Finds {
         "Lavender sprig", "Sea glass", "Crystal", "Horseshoe", "Chestnuts", "Postcard")
     fun name(id: String) = ids.indexOf(id).let { if (it < 0) id else tr(ru[it], en[it]) }
 
+    /** What a find tastes of, for a companion who loves that (#16). */
+    fun taste(id: String): Taste = when (id) {
+        "acorn", "leaf", "cone", "chestnut" -> Taste.GREEN
+        "shell", "glass", "pebble" -> Taste.WATER
+        "crystal", "feather" -> Taste.HEIGHT
+        "bell" -> Taste.SKY
+        "lavender", "postcard" -> Taste.DUSK
+        else -> Taste.STONE
+    }
+
+    /** A find given to a companion: "given:<find>:<pet>"; one gift per companion a day: "treat:<pet>:<day>". */
+    fun givenRef(find: Long, pet: Long) = "given:$find:$pet"
+    fun treatRef(pet: Long, day: Long) = "treat:$pet:$day"
+    fun givenTo(refs: Collection<String>, find: Long): Long? = refs.firstOrNull { it.startsWith("given:$find:") }?.substringAfterLast(':')?.toLongOrNull()
+    /** Warmth a gift brings: a find it loves warms it twice as much. */
+    const val GIFT_BOND = 0.5
+    const val GIFT_LOVED = 1.0
+
     /** Who in the Valley a find goes to: the other lings lost these together with the places. */
     fun recipient(id: String): String = when (id) {
         "coin", "horseshoe" -> tr("Пеннилингам в нору – на удачу", "to the Pennylings' burrow – for luck")

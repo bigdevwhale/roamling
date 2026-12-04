@@ -166,6 +166,12 @@ fun MapScreen(d: Data, nav: Nav, live: Live) {
     Box(Modifier.fillMaxSize()) {
         AndroidView({ map }, Modifier.fillMaxSize())
         Column(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(12.dp)) {
+            // «where am I»: back to the dot, close enough to see the street, and keep following it (#18)
+            LocateBtn {
+                val at = fix?.takeIf { it.time > 0 || BuildConfig.DEMO }?.let { it.lat to it.lon } ?: d.s.lastLat.takeIf { it != 0.0 }?.let { it to d.s.lastLon }
+                if (at == null) c.say(tr("Пока не знаю, где вы: включите геолокацию или нажмите «Гулять».", "Don't know where you are yet: turn on location or press «Walk»."))
+                else { follow = true; if (map.zoomLevelDouble < 16.0) map.controller.setZoom(17.0); map.controller.animateTo(GeoPoint(at.first, at.second)) }
+            }
             RoundBtn("compass") { follow = true; map.mapOrientation = 0f; fix?.let { map.controller.animateTo(GeoPoint(it.lat, it.lon)) } }
             if (sc != null) RoundBtn("find_${sc.item}", pic = true) { follow = false; map.controller.animateTo(GeoPoint(sc.lat, sc.lon)) }
         }
@@ -203,6 +209,21 @@ fun MapScreen(d: Data, nav: Nav, live: Live) {
 private fun RoundBtn(icon: String, pic: Boolean = false, onClick: () -> Unit) {
     Box(Modifier.padding(bottom = 8.dp).size(46.dp).clip(CircleShape).background(C.card).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
         if (pic) Pic(icon, 30.dp) else Ico(icon, 30.dp)
+    }
+}
+
+/** A round button with a target sight: shows where you are. */
+@Composable
+private fun LocateBtn(onClick: () -> Unit) {
+    val ink = C.acc
+    Box(Modifier.padding(bottom = 8.dp).size(46.dp).clip(CircleShape).background(C.card).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        androidx.compose.foundation.Canvas(Modifier.size(28.dp)) {
+            val r = size.minDimension / 2; val w = 2.5.dp.toPx(); val o = center
+            drawCircle(ink, r * .62f, o, style = androidx.compose.ui.graphics.drawscope.Stroke(w))
+            drawCircle(ink, r * .26f, o)
+            for ((dx, dy) in listOf(0f to -1f, 0f to 1f, -1f to 0f, 1f to 0f))
+                drawLine(ink, androidx.compose.ui.geometry.Offset(o.x + dx * r * .62f, o.y + dy * r * .62f), androidx.compose.ui.geometry.Offset(o.x + dx * r, o.y + dy * r), w, androidx.compose.ui.graphics.StrokeCap.Round)
+        }
     }
 }
 

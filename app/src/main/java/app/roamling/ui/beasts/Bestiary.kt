@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -28,12 +30,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.roamling.container
 import app.roamling.domain.Catalog
+import app.roamling.domain.Finds
 import app.roamling.domain.Group
 import app.roamling.domain.Growth
 import app.roamling.domain.SPECIES
@@ -198,8 +202,18 @@ private fun StageTile(kind: String, frame: Int, title: String, taste: Taste?, se
 @Composable
 fun PetPage(id: Long, d: Data, nav: Nav) {
     val c = LocalContext.current.container
-    val p = d.byId[id] ?: run { nav.pop(); return }
+    // a swipe on the picture goes to the next one of the same company: the den, the backpack or all of them (#15)
+    var cur by rememberSaveable(id) { androidx.compose.runtime.mutableLongStateOf(id) }
+    val p = d.byId[cur] ?: d.byId[id] ?: run { nav.pop(); return }
+    val ring = when {
+        d.den.any { it.id == p.id } -> d.den
+        d.team.any { it.id == p.id } -> d.team
+        else -> d.pets.filter { it.stage > 0 }
+    }.takeIf { r -> r.any { it.id == p.id } } ?: listOf(p)
+    val at = ring.indexOfFirst { it.id == p.id }
+    fun go(step: Int) { cur = ring[(at + step + ring.size) % ring.size].id }
     val sp = Catalog[p.species]
+    var give by rememberSaveable { mutableStateOf(false) }
     var rename by rememberSaveable { mutableStateOf(false) }
     var reform by rememberSaveable { mutableStateOf(false) }
     var gear by rememberSaveable { mutableStateOf(false) }
@@ -209,7 +223,19 @@ fun PetPage(id: Long, d: Data, nav: Nav) {
         if (p.stage > 0) app.roamling.ui.journal.ShareButton { nav.sheet = "cards:pet:${p.id}" }
         Text(tr("Имя", "Name"), style = T.smallB.copy(color = C.acc), modifier = Modifier.clickable { rename = true }.padding(12.dp)) }) {
         val stage = listOf(tr("Яйцо", "Egg"), tr("Малыш", "Baby"), tr("Подросток", "Teen"), sp.forms[p.form.coerceAtLeast(0)].name)[p.stage]
-        PetHero(p, sp, stage, d.entries.any { it.ref == "pat:${p.id}:${d.today}" }) { nav.push(Screen.SpeciesInfo(sp.id)) }
+        Box(Modifier.pointerInput(ring.size) {
+            var dx = 0f
+            detectHorizontalDragGestures(onDragStart = { dx = 0f }, onDragEnd = { if (ring.size > 1 && kotlin.math.abs(dx) > 60.dp.toPx()) go(if (dx < 0) 1 else -1) }) { _, x -> dx += x }
+        }) {
+            androidx.compose.runtime.key(p.id) { PetHero(p, sp, stage, d.entries.any { it.ref == "pat:${p.id}:${d.today}" }) { nav.push(Screen.SpeciesInfo(sp.id)) } }
+        }
+        if (ring.size > 1) Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            val prev = ring[(at - 1 + ring.size) % ring.size]; val next = ring[(at + 1) % ring.size]
+            Text("‹ " + prev.name, style = T.smallB.copy(color = C.acc), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).clickable { go(-1) }.padding(vertical = 8.dp))
+            Text("${at + 1} / ${ring.size}", style = T.tiny)
+            Text(next.name + " ›", style = T.smallB.copy(color = C.acc), maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End, modifier = Modifier.weight(1f).clickable { go(1) }.padding(vertical = 8.dp))
+        }
+        if (p.stage > 0) Gifts(p, d) { give = true }
         if (p.stage > 0) EvolutionTree(p, sp, d)
         Passport(p, sp, d)
         val resident = d.residents[p.id]
@@ -252,6 +278,30 @@ fun PetPage(id: Long, d: Data, nav: Nav) {
             c.write { val why = release(p); say(why ?: tr("${p.name} поселился здесь. Заходите в гости!", "${p.name} settled here. Drop by!")) }; release = false
         }
     }
+    if (give) Popup({ give = false }) {
+        val loves = Growth.loves(p)
+        val refs = d.entries.map { it.ref }
+        val free = d.finds.filter { Finds.givenTo(refs, it.id) == null }
+        Text(tr("Подарить находку", "Give a find"), style = T.h2)
+        Text(tr("${p.name} любит ${loves.title.lowercase()}: такое согреет вдвое сильнее. Находка останется у него.",
+            "${p.name} loves ${loves.title.lowercase()}: that warms it twice as much. The find stays with it."), style = T.small, modifier = Modifier.padding(top = 4.dp, bottom = 4.dp))
+        if (free.isEmpty()) Text(tr("Свободных находок нет – они появятся на прогулках.", "No finds to give – they turn up on walks."), style = T.body, modifier = Modifier.padding(top = 8.dp))
+        free.groupBy { it.item }.entries.sortedWith(compareByDescending<Map.Entry<String, List<app.roamling.data.Find>>> { Finds.taste(it.key) == loves }.thenBy { Finds.name(it.key) }).forEach { (item, list) ->
+            val loved = Finds.taste(item) == loves
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp).card(edge = if (loved) C.gold else null).clickable {
+                val f = list.minBy { it.at }
+                c.write { give(p, f)?.let { w -> say(if (w >= Finds.GIFT_LOVED) tr("${p.name} в восторге от подарка · +1 сердечко", "${p.name} adores it · +1 heart") else tr("${p.name} рад подарку · +½ сердечка", "${p.name} is glad of it · +½ heart")) } }
+                give = false
+            }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Pic("find_$item", 40.dp)
+                Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                    Text(Finds.name(item) + if (list.size > 1) " ×${list.size}" else "", style = T.bodyB)
+                    Text(Finds.taste(item).title + if (loved) tr(" · любимое", " · a favourite") else "", style = T.small.copy(color = if (loved) C.gold else C.mute))
+                }
+                if (loved) Ico("heart", 22.dp)
+            }
+        }
+    }
     if (rename) {
         var name by rememberSaveable { mutableStateOf(p.name) }
         Popup({ rename = false }) {
@@ -287,6 +337,26 @@ fun PetPage(id: Long, d: Data, nav: Nav) {
                 Text(f.name, style = T.bodyB, modifier = Modifier.weight(1f).padding(start = 10.dp))
                 if (i == p.form) Text("✓", style = T.h2.copy(color = C.ok))
             }
+        }
+    }
+}
+
+/** What it has been given, and a button to give one more find a day (#16). */
+@Composable
+private fun Gifts(p: app.roamling.data.Pet, d: Data, onGive: () -> Unit) {
+    val mine = d.entries.filter { it.ref.startsWith("given:") && it.ref.endsWith(":${p.id}") }
+        .mapNotNull { e -> e.ref.split(':').getOrNull(1)?.toLongOrNull()?.let { fid -> d.finds.firstOrNull { it.id == fid } } }
+    val today = d.entries.any { it.ref == Finds.treatRef(p.id, d.today) }
+    Column(Modifier.fillMaxWidth().padding(top = 12.dp).card().padding(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(tr("Подарки", "Gifts") + if (mine.isNotEmpty()) " · ${mine.size}" else "", style = T.h3, modifier = Modifier.weight(1f))
+            if (today) Text(tr("сегодня уже дарили", "given one today"), style = T.tiny)
+            else Btn(tr("Подарить находку", "Give a find"), small = true, onClick = onGive)
+        }
+        if (mine.isEmpty()) Text(tr("Находки с прогулок можно дарить – по одной в день. Любимое согревает сильнее.",
+            "Finds from walks can be given – one a day. A favourite warms it more."), style = T.small, modifier = Modifier.padding(top = 4.dp))
+        else Row(Modifier.padding(top = 6.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            mine.reversed().forEach { Pic("find_${it.item}", 34.dp) }
         }
     }
 }

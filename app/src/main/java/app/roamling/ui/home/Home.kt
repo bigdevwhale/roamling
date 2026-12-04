@@ -322,21 +322,22 @@ private fun Actions(d: Data, nav: Nav, live: Live) {
         else -> app.roamling.domain.bi(sc.place)
     }
     val today = d.dailyQuests.count { questProgress(d, it) >= 1f }
-    val week = app.roamling.domain.Quest.weekly(d.monday).count { questProgress(d, it) >= 1f }
+    // tasks done but their cones not taken yet: the tile lights up so they aren't forgotten (#17)
+    val ready = questsReady(d)
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         ActionTile("compass", tr("Нюх", "Scent"), scentText, Modifier.weight(1f)) { nav.sheet = "scent" }
-        ActionTile("scroll", tr("Задания", "Tasks"), tr("сегодня $today/3", "today $today/3"), Modifier.weight(1f)) { nav.sheet = "quests" }
+        ActionTile("scroll", tr("Задания", "Tasks"), if (ready > 0) tr("забрать: $ready", "to claim: $ready") else tr("сегодня $today/3", "today $today/3"), Modifier.weight(1f), glow = ready > 0) { nav.sheet = "quests" }
         ActionTile("gift", tr("Лавка", "Shop"), tr("шишки", "cones"), Modifier.weight(1f)) { nav.push(Screen.Shop) }
     }
 }
 
 @Composable
-private fun ActionTile(icon: String, title: String, sub: String, modifier: Modifier, onClick: () -> Unit) {
-    Row(modifier.card().clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun ActionTile(icon: String, title: String, sub: String, modifier: Modifier, glow: Boolean = false, onClick: () -> Unit) {
+    Row(modifier.card(edge = if (glow) C.gold else null).clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Ico(icon, 30.dp)
         Column(Modifier.padding(start = 6.dp)) {
             Text(title, style = T.smallB, maxLines = 1)
-            Text(sub, style = T.tiny, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(sub, style = if (glow) T.tiny.copy(color = C.gold, fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold) else T.tiny, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

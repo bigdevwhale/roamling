@@ -219,12 +219,15 @@ private fun Totals(d: Data) {
         Ico("gift", 22.dp); Text(tr("Находки · ${d.finds.size}", "Finds · ${d.finds.size}"), style = T.bodyB, modifier = Modifier.weight(1f).padding(start = 8.dp))
         Text(if (open == "finds") "▲" else "▼", style = T.small)
     }
+    val refs = if (open == "finds") d.entries.map { it.ref } else emptyList()
     if (open == "finds") d.finds.sortedByDescending { it.at }.forEach { f ->
+        val to = app.roamling.domain.Finds.givenTo(refs, f.id)?.let { d.byId[it] }
         Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Pic("find_${f.item}", 32.dp)
             Column(Modifier.weight(1f).padding(start = 8.dp)) {
                 Text(app.roamling.domain.Finds.name(f.item), style = T.smallB)
-                Text(listOfNotNull(app.roamling.domain.bi(f.place).takeIf { it.isNotBlank() && f.place != "gift" }, fmtDayYear(dayOf(f.at))).joinToString(" · "), style = T.tiny)
+                Text(listOfNotNull(app.roamling.domain.bi(f.place).takeIf { it.isNotBlank() && f.place != "gift" }, fmtDayYear(dayOf(f.at)),
+                    to?.let { tr("подарено: ${it.name}", "given to ${it.name}") }).joinToString(" · "), style = T.tiny)
             }
         }
     }
