@@ -59,10 +59,16 @@ object Growth {
 
     /**
      * How far the fog parts around the walker, in metres: the older the leader, the wider (#13).
-     * A bottled breeze doubles it while it blows.
+     * A bottled breeze doubles it while it blows; every two of the leader's hearts part it 5% wider.
      */
-    fun reveal(leaderStage: Int, breeze: Boolean): Double =
-        (when (leaderStage) { 3 -> 35.0; 2 -> 30.0; else -> 25.0 }) * (if (breeze) 2.0 else 1.0)
+    fun reveal(leaderStage: Int, breeze: Boolean, bond: Double = 0.0): Double =
+        (when (leaderStage) { 3 -> 35.0; 2 -> 30.0; else -> 25.0 }) * (if (breeze) 2.0 else 1.0) * heartsWider(bond)
+
+    /** The fog's reach from hearts: ×1.05 for each two, up to ×1.25 at ten. */
+    fun heartsWider(bond: Double): Double = 1.0 + .05 * (bond.coerceIn(0.0, 10.0) / 2).toInt()
+
+    /** Hearts at which a grown one may change its form without a branch stone. */
+    const val FREE_FORM_BOND = 10.0
 
     /** Hearts a pat adds, once a day (#12). */
     const val PAT_BOND = 0.25
@@ -284,6 +290,16 @@ object Shop {
     const val LURE = 30; const val STONE = 200; const val POCKET = 150; const val BREEZE = 40
     /** Growth in the weather a piece of gear is for. */
     const val GEAR_BONUS = 1.3
+    /** An egg from the stall, for a free pocket: cones that pile up have somewhere to go. */
+    const val EGG = 120
+    /** Sewing up a weather piece to its level 2 and 3: «owned» gets «<id>+2», «<id>+3». */
+    val SEW = listOf(100, 200)
+
+    /** 0 – not bought, 1 – bought, 2 and 3 – sewn up. */
+    fun level(id: String, owned: Set<String>) = when { "$id+3" in owned -> 3; "$id+2" in owned -> 2; id in owned -> 1; else -> 0 }
+    /** Growth in its weather: ×1.3, sewn up ×1.45 and ×1.6. */
+    fun bonus(level: Int) = GEAR_BONUS + .15 * (level - 1).coerceAtLeast(0)
+    fun times(level: Int) = "×" + String.format(java.util.Locale.ROOT, "%.2f", bonus(level)).trimEnd('0').trimEnd('.').replace('.', if (Lang.ru) ',' else '.')
 
     val gear = listOf(
         Thing("raincoat", "Дождевик", "Raincoat", 40, GEAR, "Рост ×1,3 в дождь и морось", "Growth ×1.3 in rain and drizzle", setOf(Sky.RAIN, Sky.DRIZZLE)),

@@ -52,7 +52,7 @@ import app.roamling.domain.fmt1
 import app.roamling.ui.components.Ghost
 
 /** A thing on the shop's shelf. */
-private class Ware(val pic: String, val title: String, val sub: String, val price: Int, val owned: Boolean, val note: String? = null, val buy: () -> Unit)
+private class Ware(val pic: String, val title: String, val sub: String, val price: Int, val owned: Boolean, val note: String? = null, val can: Boolean = true, val buy: () -> Unit)
 
 @Composable
 fun ShopPage(d: Data, nav: Nav) {
@@ -74,17 +74,28 @@ fun ShopPage(d: Data, nav: Nav) {
                     c.write { if (buyBreeze()) say(tr("Ветерок в рюкзаке – выпустите его на прогулке", "A breeze in the backpack – let it out on a walk")) } },
                 Ware("ic_stone", tr("Камень ветвления", "Branch stone"), tr("Меняет взрослую форму на другую", "Turns a grown form into another"), Shop.STONE, false, tr("есть: ${d.s.stones}", "have: ${d.s.stones}")) {
                     c.write { if (buyStone()) say(tr("Камень ветвления куплен", "Branch stone bought")) } },
+                Ware("egg_water", tr("Яйцо из лавки", "An egg from the stall"), tr("Чьё – узнаете, когда вылупится. Ляжет в свободный карман", "Whose – you'll see when it hatches. Goes into a free pocket"), Shop.EGG, false,
+                    if (d.s.eggs.size >= d.s.eggSlots) tr("карманы заняты", "pockets full") else tr("свободно карманов: ${d.s.eggSlots - d.s.eggs.size}", "free pockets: ${d.s.eggSlots - d.s.eggs.size}"),
+                    can = d.s.eggs.size < d.s.eggSlots) {
+                    c.write { if (buyEgg()) say(tr("Яйцо в рюкзаке – прогулки его согреют", "An egg in the backpack – walks will warm it")) } },
                 Ware("egg_green", tr("Третий карман", "A third pocket"), tr("Ещё одно место для яйца", "Room for one more egg"), Shop.POCKET, d.s.eggSlots >= 3) {
                     c.write { if (buyPocket()) say(tr("Теперь в рюкзаке три кармана", "The backpack has three pockets now")) } },
             )
-            1 -> Shop.gear.map { th -> Ware("gear_${th.id}", th.name, th.help, th.price, th.id in d.s.owned, wearer[th.id]?.let { tr("носит ${it.name}", "worn by ${it.name}") }) {
-                c.write { if (buy(th.id)) say(tr("Куплено: ${th.name}. Наденьте в карточке попутчика", "Bought: ${th.name}. Put it on in a companion's card")) } } }
+            1 -> Shop.gear.map { th ->
+                val lv = Shop.level(th.id, d.s.owned)
+                val worn = wearer[th.id]?.let { tr("носит ${it.name}", "worn by ${it.name}") }
+                // a weather piece once bought can be sewn up twice: more growth in its weather
+                if (lv in 1..2 && th.sky.isNotEmpty()) Ware("gear_${th.id}", th.name, tr("Подшить: в свою погоду ${Shop.times(lv + 1)} вместо ${Shop.times(lv)}", "Sew it up: ${Shop.times(lv + 1)} in its weather instead of ${Shop.times(lv)}"),
+                    Shop.SEW[lv - 1], false, worn ?: tr("уровень $lv из 3", "level $lv of 3")) {
+                    c.write { if (sew(th.id)) say(tr("${th.name} подшит – уровень ${lv + 1}", "${th.name} sewn up – level ${lv + 1}")) } }
+                else Ware("gear_${th.id}", th.name, if (lv == 3) tr("Подшито до конца: ${Shop.times(3)} в свою погоду", "Fully sewn: ${Shop.times(3)} in its weather") else th.help, th.price, lv > 0, worn) {
+                    c.write { if (buy(th.id)) say(tr("Куплено: ${th.name}. Наденьте в карточке попутчика", "Bought: ${th.name}. Put it on in a companion's card")) } } }
             else -> Shop.decor.map { th -> Ware("decor_${th.id}", th.name, tr("встанет в логове", "goes into the den"), th.price, th.id in d.s.owned, if (th.id in d.s.owned) tr("в логове", "in the den") else null) {
                 c.write { if (buy(th.id)) say(tr("Куплено: ${th.name}", "Bought: ${th.name}")) } } }
         }
         Text(when (tab) {
             0 -> tr("Шишки дают за новые клочки, нюх, зов дня и задания. За шаги – нет: шаги растят попутчиков.", "Cones come for new patches, scents, the day's wish and tasks. Not for steps: steps grow the companions.")
-            1 -> tr("Снаряжение ускоряет рост в свою погоду. Надевается в карточке попутчика, одна вещь на одного.", "Gear speeds growth in its weather. Put it on in a companion's card, one piece each.")
+            1 -> tr("Снаряжение ускоряет рост в свою погоду. Надевается в карточке попутчика, одна вещь на одного. Купленное для погоды можно дважды подшить – растят ещё быстрее.", "Gear speeds growth in its weather. Put it on in a companion's card, one piece each. A weather piece can be sewn up twice – it grows them faster still.")
             else -> tr("Вещи для логова под старым дубом. Свайп влево на привале – и они там.", "Things for the den under the old oak. Swipe left on the rest stop to see them.")
         }, style = T.small, modifier = Modifier.padding(top = 10.dp))
         wares.chunked(2).forEach { row ->
@@ -107,7 +118,7 @@ private fun WareCard(w: Ware, cones: Int, modifier: Modifier) {
         if (w.note != null) Text(w.note, style = T.tiny.copy(color = C.acc), maxLines = 1)
         Spacer(Modifier.height(6.dp))
         if (w.owned) Text(tr("✓ есть", "✓ owned"), style = T.smallB.copy(color = C.ok), modifier = Modifier.padding(vertical = 8.dp))
-        else Btn("${w.price}", Modifier.fillMaxWidth(), small = true, enabled = cones >= w.price, onClick = w.buy)
+        else Btn("${w.price}", Modifier.fillMaxWidth(), small = true, enabled = w.can && cones >= w.price, onClick = w.buy)
     }
 }
 

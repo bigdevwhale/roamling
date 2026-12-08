@@ -19,6 +19,10 @@ from gen_art import SPIRITS  # noqa: E402
 SHEETS = ROOT / "art" / "sheets"
 OUT = ROOT / "app" / "src" / "main" / "res" / "drawable-nodpi"
 MAX = 320
+# how far from the background colour a magenta-ish pixel still counts as background when it joins the edge
+FAR = int(__import__("os").environ.get("CUT_FAR", "200"))
+# sheets whose own purple sits close to the magenta: lilac's flowers leaked out at 200 (#25)
+FAR_FOR = {"lilac": 130}
 
 EGGS = ["green", "water", "stone", "height", "dusk", "sky", "snow", "globe"]
 FINDS = ["acorn", "coin", "pebble", "feather", "leaf", "key", "cone", "shell", "cap", "bell", "lavender", "glass", "crystal", "horseshoe", "chestnut", "postcard"]
@@ -29,18 +33,60 @@ ICONS = ["boots", "map", "door", "compass", "cone", "book", "paw", "leaf", "drop
 
 
 def key(im):
+    """Keys out the magenta background: what joins the sheet's edge, and enclosed pockets of the background's own
+    colour (between legs, inside a wheel). Purple things on the creature – a headband, dumbbells, an octopus – stay
+    (Roamling #25, the way Pumpling #45 did it): they are magenta-ish too, but walled in by the outline and not the background's colour."""
+    from collections import deque
     im = im.convert("RGBA")
     px = im.load()
     w, h = im.size
+
+    def mag(p):
+        return min(p[0], p[2]) - p[1]
+
+    corners = [px[0, 0], px[w - 1, 0], px[0, h - 1], px[w - 1, h - 1]]
+    bg = tuple(sorted(c[i] for c in corners)[1] for i in range(3))
+    bgm = bytearray(w * h)
+
+    def far(p):  # a purple thing touching the edge (a yoga mat) is not the background
+        return abs(p[0] - bg[0]) + abs(p[1] - bg[1]) + abs(p[2] - bg[2]) > FAR
+
+    q = deque((x, y) for x in range(w) for y in (0, h - 1))
+    q.extend((x, y) for y in range(h) for x in (0, w - 1))
+    while q:
+        x, y = q.popleft()
+        if x < 0 or y < 0 or x >= w or y >= h or bgm[y * w + x] or mag(px[x, y]) <= 40 or far(px[x, y]):
+            continue
+        bgm[y * w + x] = 1
+        q.extend(((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)))
     for y in range(h):
         for x in range(w):
             r, g, b, a = px[x, y]
-            m = min(r, b) - g
-            if m > 90 and r > 170 and b > 170:
+            near_bg = abs(r - bg[0]) + abs(g - bg[1]) + abs(b - bg[2]) < 90
+            if not bgm[y * w + x] and not near_bg:
+                continue
+            m = min(r, b) - g  # how magenta
+            if m > 90:
                 px[x, y] = (0, 0, 0, 0)
-            elif m > 40 and r > 150 and b > 150:
-                k = min(1, (m - 40) / 50)
+            elif m > 40:
+                # a fringe: pull the pink out and fade it
+                k = (m - 40) / 50
                 px[x, y] = (int(r - (r - g) * k), g, int(b - (b - g) * k), int(255 * (1 - k)))
+    # the pink rim of an enclosed pocket (inside a fan's grille): what touches a keyed pixel fades like a fringe
+    for _ in range(2):
+        rim = []
+        for y in range(1, h - 1):
+            for x in range(1, w - 1):
+                r, g, b, a = px[x, y]
+                if a < 255 or min(r, b) - g <= 40:
+                    continue
+                if any(px[x + dx, y + dy][3] == 0 for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))):
+                    rim.append((x, y))
+        for x, y in rim:
+            r, g, b, a = px[x, y]
+            m = min(r, b) - g
+            k = min(1.0, (m - 40) / 50)
+            px[x, y] = (int(r - (r - g) * k), g, int(b - (b - g) * k), int(255 * (1 - k)))
     return im
 
 
@@ -89,8 +135,11 @@ def main():
         if not f.exists():
             print("missing", s.id)
             continue
+        global FAR
+        far0, FAR = FAR, FAR_FOR.get(s.id, FAR)
         for n, fr in enumerate(frames(f, 3, 2)):
             save(fr, f"pet_{s.id}_{n}")
+        FAR = far0
         print("pet", s.id)
     for sheet, names, prefix, cols, rows, size in (("eggs", EGGS, "egg", 4, 2, 200), ("finds", FINDS, "find", 4, 4, 160), ("decor", DECOR, "decor", 4, 4, 240),
                                                    ("gear", GEAR, "gear", 4, 3, 160), ("places", PLACES, "place", 4, 4, 200), ("icons", ICONS, "ic", 4, 4, 128), ("stamps", [str(i) for i in range(12)], "stamp", 4, 3, 220)):

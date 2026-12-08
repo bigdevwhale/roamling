@@ -50,7 +50,7 @@ fun introFor(top: Screen?, tab: Int, sheet: String?, walking: Boolean): Intro? =
     top is Screen.PetInfo -> Intro("i.pet", "paw", ru("Карточка попутчика", "A companion's card"), listOf(
         "leaf" to ru("Малыш → подросток → взрослый. Полоска показывает, сколько до следующей стадии.", "Baby → teen → grown. The bar shows how far the next stage is."),
         "drop" to ru("Подросток ест вкусы мест, где вы гуляете. Чего больше в рационе – такой взрослой формой он станет.", "A teen eats the tastes of the places you walk. Whatever leads in its diet decides its grown form."),
-        "heart" to ru("Сердечки растут на прогулках и от зова дня. Снаряжение ускоряет рост в свою погоду.", "Hearts grow on walks and from the day's wish. Gear speeds growth in its weather.")))
+        "heart" to ru("Сердечки растут на прогулках, от зова дня, подарков и ласки. Вожак с ними раздвигает туман шире, а с десятью меняет форму без камня.", "Hearts grow on walks, from the day's wish, gifts and pats. With them a leader parts the fog wider, and with all ten changes form without a stone.")))
     top is Screen.SpeciesInfo -> Intro("i.species", "book", ru("Страница вида", "A species page"), listOf(
         "book" to ru("Все стадии и взрослые формы вида. Неизвестные – тенью.", "Every stage and grown form of the species. Unknown ones as shadows."),
         "cloud" to ru("Внизу сказано, как его встретить: из какого яйца или в какую погоду он приходит сам.", "Below it says how to meet it: which egg, or which weather it comes in by itself.")))

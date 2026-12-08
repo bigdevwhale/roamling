@@ -116,12 +116,13 @@ class FogOverlay(private val ctx: Context, private val fog: FogStore, private va
         val d = kotlin.math.hypot(w.toDouble(), h.toDouble())
         padX = if (mv.mapOrientation % 360f != 0f) (d - w) / 2 else 0.0
         padY = if (mv.mapOrientation % 360f != 0f) (d - h) / 2 else 0.0
+        turn = mv.mapOrientation
         drawFog(c, s, w, h)
         hits.clear()
         drawDistricts(c, s, mx0, mx1, my0, my1)
         val t = System.currentTimeMillis()
         drawTrail(c, s)
-        s.home?.let { (la, lo) -> bmp("ic_door")?.let { b -> drawSprite(c, b, sx(lo), sy(la), 30 * density, 1f) } }
+        s.home?.let { (la, lo) -> bmp("ic_door")?.let { b -> upright(c, sx(lo), sy(la)) { drawSprite(c, b, sx(lo), sy(la), 30 * density, 1f) } } }
         s.rainbow?.let { drawRainbow(c, it, t) }
         s.scent?.let { drawScent(c, it, s.scentKind, t) }
         s.residents.forEach { drawResident(c, it, t) }
@@ -131,6 +132,13 @@ class FogOverlay(private val ctx: Context, private val fog: FogStore, private va
     }
 
     private var padX = 0.0
+    /** The map's turn (#24): the canvas comes turned with it, so every figure is turned back to stand upright. */
+    private var turn = 0f
+
+    private inline fun upright(c: Canvas, x: Float, y: Float, draw: () -> Unit) {
+        if (turn % 360f == 0f) { draw(); return }
+        c.save(); c.rotate(-turn, x, y); draw(); c.restore()
+    }
     private var padY = 0.0
 
     private fun drawFog(c: Canvas, s: Scene, w: Int, h: Int) {
@@ -245,6 +253,7 @@ class FogOverlay(private val ctx: Context, private val fog: FogStore, private va
                 kind != null -> bmp("ic_${kind.icon}")
                 else -> null
             }
+            c.save(); if (turn % 360f != 0f) c.rotate(-turn, cx, cy)
             fill.color = 0xE6FBF5E4.toInt()
             c.drawCircle(cx, cy, 26 * density, fill)
             line.color = col; line.strokeWidth = 2.5f * density; c.drawCircle(cx, cy, 26 * density, line)
@@ -257,6 +266,7 @@ class FogOverlay(private val ctx: Context, private val fog: FogStore, private va
             val tw = fill.measureText(label) / 2 + 8 * density
             fill.color = col; c.drawRoundRect(cx - tw, cy + 30 * density, cx + tw, cy + 50 * density, 10 * density, 10 * density, fill)
             fill.color = 0xFFFFFFFF.toInt(); c.drawText(label, cx, cy + 45 * density, fill)
+            c.restore()
             hits += Pick.District(k) to floatArrayOf(cx, cy, 30 * density)
         }
     }
@@ -293,9 +303,11 @@ class FogOverlay(private val ctx: Context, private val fog: FogStore, private va
         c.drawCircle(x, y, 35 * metersPx(sc.first), line)
         line.pathEffect = null
         // the place stands in the middle of its ring, its find floats above it
-        val place = bmp("place_$kind")
-        if (place != null) drawSprite(c, place, x, y + 22 * density, 44 * density, 1f)
-        bmp("find_${sc.third}")?.let { drawSprite(c, it, x + 18 * density, y - 12 * density - pulse * 4 * density, 24 * density, 1f) }
+        upright(c, x, y) {
+            val place = bmp("place_$kind")
+            if (place != null) drawSprite(c, place, x, y + 22 * density, 44 * density, 1f)
+            bmp("find_${sc.third}")?.let { drawSprite(c, it, x + 18 * density, y - 12 * density - pulse * 4 * density, 24 * density, 1f) }
+        }
         hits += Pick.Scent to floatArrayOf(x, y, 30 * density)
     }
 
@@ -303,12 +315,14 @@ class FogOverlay(private val ctx: Context, private val fog: FogStore, private va
     private fun drawResident(c: Canvas, r: Dweller, t: Long) {
         val x = sx(r.lon); val y = sy(r.lat)
         val b = bmp(r.sprite) ?: return
-        fill.shader = null; fill.maskFilter = null
-        fill.color = 0x33000000; c.drawOval(x - 13 * density, y - 3 * density, x + 13 * density, y + 3 * density, fill)
-        drawSprite(c, b, x, y, 34 * density, 1f)
-        if (r.gift) bmp("ic_heart")?.let { h ->
-            val bob = (sin(t / 400.0 + r.pet) * 3 * density).toFloat()
-            drawSprite(c, h, x + 14 * density, y - 30 * density + bob, 16 * density, 1f)
+        upright(c, x, y) {
+            fill.shader = null; fill.maskFilter = null
+            fill.color = 0x33000000; c.drawOval(x - 13 * density, y - 3 * density, x + 13 * density, y + 3 * density, fill)
+            drawSprite(c, b, x, y, 34 * density, 1f)
+            if (r.gift) bmp("ic_heart")?.let { h ->
+                val bob = (sin(t / 400.0 + r.pet) * 3 * density).toFloat()
+                drawSprite(c, h, x + 14 * density, y - 30 * density + bob, 16 * density, 1f)
+            }
         }
         hits += Pick.OfResident(r.pet) to floatArrayOf(x, y - 17 * density, 26 * density)
     }
@@ -322,9 +336,11 @@ class FogOverlay(private val ctx: Context, private val fog: FogStore, private va
         fill.color = Color.argb((60 + pulse * 60).toInt(), 120, 110, 160)
         c.drawCircle(x, y - 16 * density, 30 * density, fill)
         fill.maskFilter = null
-        drawSprite(c, b, x, y + bob, 34 * density, .95f, shadowPaint)
-        fill.color = 0xFFFFF4DC.toInt(); fill.textSize = 20 * density; fill.textAlign = Paint.Align.CENTER; fill.isFakeBoldText = true
-        c.drawText("?", x, y - 9 * density + bob, fill)
+        upright(c, x, y) {
+            drawSprite(c, b, x, y + bob, 34 * density, .95f, shadowPaint)
+            fill.color = 0xFFFFF4DC.toInt(); fill.textSize = 20 * density; fill.textAlign = Paint.Align.CENTER; fill.isFakeBoldText = true
+            c.drawText("?", x, y - 9 * density + bob, fill)
+        }
         hits += Pick.OfShadow(sh) to floatArrayOf(x, y - 22 * density, 32 * density)
     }
 
@@ -335,7 +351,7 @@ class FogOverlay(private val ctx: Context, private val fog: FogStore, private va
         fill.color = Color.argb((80 + pulse * 70).toInt(), 255, 236, 160)
         c.drawCircle(x, y, 30 * density, fill)
         fill.maskFilter = null
-        bmp("place_rainbow")?.let { drawSprite(c, it, x, y + 24 * density, 48 * density, 1f) }
+        bmp("place_rainbow")?.let { upright(c, x, y) { drawSprite(c, it, x, y + 24 * density, 48 * density, 1f) } }
         hits += Pick.Rainbow to floatArrayOf(x, y, 32 * density)
     }
 
@@ -346,7 +362,7 @@ class FogOverlay(private val ctx: Context, private val fog: FogStore, private va
         val x = (ax * (Grid.x(k) + .82) / n + bx).toFloat(); val y = (ay * (Grid.y(k) + .2) / n + by).toFloat()
         val b = bmp("pet_fogkeeper_2") ?: return
         val breathe = (sin(t / 1400.0) * .08 + .22).toFloat()
-        drawSprite(c, b, x, y, 140 * density, breathe, shadowPaint)
+        upright(c, x, y) { drawSprite(c, b, x, y, 140 * density, breathe, shadowPaint) }
     }
 
     private fun drawWalker(c: Canvas, s: Scene, t: Long) {
@@ -358,11 +374,13 @@ class FogOverlay(private val ctx: Context, private val fog: FogStore, private va
         fill.color = 0xFF3E8EDE.toInt(); c.drawCircle(x, y, 5 * density, fill)
         val leader = s.leader?.let { bmp(it) } ?: return
         val hop = if (s.walking) (abs(sin(t / 220.0)) * 4 * density).toFloat() else 0f
-        drawSprite(c, leader, x + 22 * density, y + 6 * density - hop, 40 * density, 1f)
+        upright(c, x, y) { drawSprite(c, leader, x + 22 * density, y + 6 * density - hop, 40 * density, 1f) }
     }
 
     override fun onSingleTapConfirmed(e: MotionEvent, mapView: MapView): Boolean {
-        val hit = hits.lastOrNull { (_, h) -> val dx = e.x - h[0]; val dy = e.y - h[1]; dx * dx + dy * dy <= h[2] * h[2] } ?: return false
+        // the figures were placed on the turned canvas: the tap is turned back the same way to meet them
+        val p = mapView.projection.unrotateAndScalePoint(e.x.toInt(), e.y.toInt(), null)
+        val hit = hits.lastOrNull { (_, h) -> val dx = p.x - h[0]; val dy = p.y - h[1]; dx * dx + dy * dy <= h[2] * h[2] } ?: return false
         onPick(hit.first)
         return true
     }

@@ -241,8 +241,26 @@ private fun WalkPanel(d: Data, live: Live) {
     val c = LocalContext.current.container
     val w = live.walk
     var tick by remember { mutableStateOf(0) }
+    val opened = remember { System.currentTimeMillis() }
     LaunchedEffect(Unit) { while (true) { delay(1000); tick++ } }
     Column(Modifier.fillMaxWidth().card().padding(14.dp)) {
+        // no fix, a weak one or a ride: say so before the walker wonders why the fog stands still (#21, #19)
+        val now = System.currentTimeMillis().also { tick }
+        val fix = live.fix?.takeIf { it.time > 0 }
+        val started = w?.start ?: opened
+        val warn = when {
+            live.tooFast -> tr("Слишком быстро: в транспорте туман не тает и тучки не подходят.", "Too fast: on a bus or in a car the fog doesn't lift and the clouds don't come.")
+            live.weak -> tr("Слабый сигнал GPS (±${fix?.accuracy?.roundToInt() ?: 0} м): туман не растает, и этот отрезок не зачтётся. Выйдите на открытое место, подальше от высоких стен.",
+                "Weak GPS signal (±${fix?.accuracy?.roundToInt() ?: 0} m): the fog won't lift and this stretch won't count. Step out into the open, away from tall walls.")
+            (fix == null && now - started > 45_000) || (fix != null && now - fix.time > 60_000) ->
+                tr("Нет сигнала GPS: телефон не знает, где вы. Туман не растает, и до тучек не дойти, пока сигнал не вернётся. Проверьте, что геолокация включена, и выйдите на открытое место.",
+                    "No GPS signal: the phone doesn't know where you are. The fog won't lift and the clouds can't be reached until it's back. Check that location is on and step out into the open.")
+            else -> null
+        }
+        if (warn != null) Row(Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(10.dp)).background(C.acc.copy(alpha = .14f)).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Ico("compass", 22.dp)
+            Text(warn, style = T.tiny.copy(color = C.ink), modifier = Modifier.padding(start = 8.dp))
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             val secs = if (w == null) 0 else ((System.currentTimeMillis() - w.start) / 1000).toInt().also { tick }
             Stat(clock(secs), tr("в пути", "out"), Modifier.weight(1f))

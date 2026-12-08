@@ -262,7 +262,7 @@ fun PetPage(id: Long, d: Data, nav: Nav) {
         }
         if (p.stage > 0) Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Ghost(if (p.gear.isEmpty()) tr("Надеть снаряжение", "Put on gear") else Shop.byId[p.gear]?.name ?: p.gear, Modifier.weight(1f), small = true) { gear = true }
-            if (p.stage == 3 && sp.forms.size > 1) Ghost(tr("Камень ветвления · ${d.s.stones}", "Branch stone · ${d.s.stones}"), Modifier.weight(1f), small = true) { reform = true }
+            if (p.stage == 3 && sp.forms.size > 1) Ghost(if (p.bond >= Growth.FREE_FORM_BOND) tr("Сменить форму", "Change form") else tr("Камень ветвления · ${d.s.stones}", "Branch stone · ${d.s.stones}"), Modifier.weight(1f), small = true) { reform = true }
         }
         }
     }
@@ -328,10 +328,12 @@ fun PetPage(id: Long, d: Data, nav: Nav) {
         }
     }
     if (reform) Popup({ reform = false }) {
-        Text(tr("Камень ветвления", "Branch stone"), style = T.h2)
-        Text(tr("Превращает взрослого в другую форму его вида. Камней: ${d.s.stones}. Купить можно в лавке.", "Turns a grown one into another form of its species. Stones: ${d.s.stones}. They're sold in the shop."), style = T.small)
+        val free = p.bond >= Growth.FREE_FORM_BOND
+        Text(if (free) tr("Сменить форму", "Change form") else tr("Камень ветвления", "Branch stone"), style = T.h2)
+        Text(if (free) tr("${p.name} доверяет вам на все десять сердечек – и станет любой формой своего вида без камня, когда захотите.", "${p.name} trusts you with all ten hearts – and takes any form of its kind without a stone, whenever you like.")
+            else tr("Превращает взрослого в другую форму его вида. Камней: ${d.s.stones}. Купить можно в лавке. С десятью сердечками – без камня.", "Turns a grown one into another form of its species. Stones: ${d.s.stones}. They're sold in the shop. With ten hearts – no stone needed."), style = T.small)
         sp.forms.forEachIndexed { i, f ->
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp).card().clickable(enabled = d.s.stones > 0 && i != p.form) { c.write { if (reform(p, i)) say(tr("Теперь – ${f.name}", "Now a ${f.name}")) }; reform = false }.padding(8.dp),
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp).card().clickable(enabled = (free || d.s.stones > 0) && i != p.form) { c.write { if (reform(p, i)) say(tr("Теперь – ${f.name}", "Now a ${f.name}")) }; reform = false }.padding(8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Mini(sp.id, 52.dp, frame = sp.formFrame(i), dim = "${sp.id}:$i" !in d.forms && i != p.form)
                 Text(f.name, style = T.bodyB, modifier = Modifier.weight(1f).padding(start = 10.dp))

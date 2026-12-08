@@ -47,6 +47,7 @@ import app.roamling.data.Pet
 import app.roamling.data.parseMap
 import app.roamling.domain.Group
 import app.roamling.domain.Growth
+import kotlin.math.roundToInt
 import app.roamling.domain.Sky
 import app.roamling.domain.Species
 import app.roamling.domain.Story
@@ -236,6 +237,19 @@ fun Passport(p: Pet, sp: Species, d: Data) {
             Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 repeat(10) { i -> Ico("heart", 16.dp, dim = i >= p.bond.toInt()) }
             }
+            // what the hearts give, and what the next one brings
+            val h = p.bond.toInt()
+            val asLeader = listOfNotNull(
+                if (h >= 2) tr("туман тает на ${((Growth.heartsWider(p.bond) - 1) * 100).roundToInt()}% шире", "the fog lifts ${((Growth.heartsWider(p.bond) - 1) * 100).roundToInt()}% wider") else null,
+                if (h >= 5) tr("два следа в день", "two scents a day") else null,
+            )
+            Text(listOfNotNull(
+                asLeader.takeIf { it.isNotEmpty() }?.joinToString(", ", prefix = tr("Вожаком: ", "As leader: "), postfix = "."),
+                if (h >= 10) tr("Меняет форму без камня.", "Changes form without a stone.") else null,
+            ).joinToString(" ").ifEmpty { tr("Сердечки дают прогулки, зов дня, подарки и ласка.", "Hearts come from walks, the day's wish, gifts and pats.") }, style = T.tiny, modifier = Modifier.padding(top = 4.dp))
+            val next = when { h < 2 -> tr("на 2 ♥ – туман шире на 5%", "at 2 ♥ – the fog 5% wider"); h < 5 -> tr("на 5 ♥ – два следа в день", "at 5 ♥ – two scents a day")
+                h < 10 -> tr("на 10 ♥ – форма без камня ветвления", "at 10 ♥ – a form without a branch stone"); else -> null }
+            if (next != null) Text(tr("Дальше: ", "Next: ") + next, style = T.tiny.copy(color = C.acc))
         }
         if (weather != null) Pic("stamp_${weather.stamp}", 62.dp, Modifier.align(Alignment.TopEnd).padding(10.dp).rotate(8f))
     }

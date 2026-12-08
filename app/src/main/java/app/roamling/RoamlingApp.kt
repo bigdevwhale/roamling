@@ -8,6 +8,8 @@ import app.roamling.data.Pet
 import app.roamling.data.Resident
 import app.roamling.data.SettingsStore
 import app.roamling.domain.Catalog
+import app.roamling.domain.Group
+import app.roamling.domain.Taste
 import app.roamling.domain.Finds
 import app.roamling.domain.FogStore
 import app.roamling.domain.Growth
@@ -148,6 +150,30 @@ class AppContainer(context: Context) {
         settings.update { it.copy(stones = it.stones + 1) }; true
     }
 
+    /** Sews a weather piece up a level: it grows its wearer faster in its weather. */
+    suspend fun sew(id: String): Boolean = lock.withLock {
+        val th = Shop.byId[id] ?: return@withLock false
+        val lv = Shop.level(id, settings.now().owned)
+        if (th.sky.isEmpty() || lv !in 1..2 || !spend("sew:$id:${lv + 1}", Shop.SEW[lv - 1])) return@withLock false
+        settings.update { it.copy(owned = it.owned + "$id+${lv + 1}") }; true
+    }
+
+    /** An egg from the stall into a free pocket: whose it is, one learns at the hatching. */
+    suspend fun buyEgg(): Boolean = lock.withLock {
+        val s = settings.now()
+        if (s.eggs.size >= s.eggSlots) return@withLock false
+        val at = System.currentTimeMillis()
+        if (!spend("egg:$at", Shop.EGG)) return@withLock false
+        val (group, taste) = listOf(Group.GREEN to Taste.GREEN, Group.WATER to Taste.WATER,
+            Group.STONE to Taste.STONE, Group.HEIGHT to Taste.HEIGHT).random()
+        val pool = if (kotlin.random.Random.nextInt(7) == 0) Catalog.starters else Catalog.of(group)
+        val sp = pool.random()
+        val egg = Pet(species = sp.id, name = Walker.names(sp.id), stage = 0, eggLeft = Growth.eggMeters(sp.id), eggTaste = taste.name,
+            lat = s.lastLat, lon = s.lastLon, born = at)
+        val id = dao.insert(egg)
+        settings.update { it.copy(eggs = it.eggs + id) }; true
+    }
+
     suspend fun buyPocket(): Boolean = lock.withLock {
         if (settings.now().eggSlots >= 3 || !spend("pocket", Shop.POCKET)) return@withLock false
         settings.update { it.copy(eggSlots = 3) }; true
@@ -155,8 +181,10 @@ class AppContainer(context: Context) {
 
     /** A branch stone turns a grown companion into another of its forms. */
     suspend fun reform(p: Pet, form: Int): Boolean = lock.withLock {
-        if (settings.now().stones <= 0 || p.stage != 3 || form == p.form || form !in Catalog[p.species].forms.indices) return@withLock false
-        settings.update { it.copy(stones = it.stones - 1) }
+        // with all ten hearts it changes for the asking; otherwise a branch stone is spent
+        val free = p.bond >= Growth.FREE_FORM_BOND
+        if ((!free && settings.now().stones <= 0) || p.stage != 3 || form == p.form || form !in Catalog[p.species].forms.indices) return@withLock false
+        if (!free) settings.update { it.copy(stones = it.stones - 1) }
         dao.update(p.copy(form = form)); true
     }
 

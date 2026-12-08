@@ -75,6 +75,8 @@ data class Live(
     val walk: Walk? = null,
     val trail: List<Pair<Double, Double>> = emptyList(),
     val tooFast: Boolean = false,
+    /** Only coarse fixes come (worse than [Track.MAX_ACCURACY]) and the satellites have been quiet a while: nothing counts (#21). */
+    val weak: Boolean = false,
     /** The taste of the patch underfoot. */
     val taste: Taste? = null,
     val weather: Weather? = null,
@@ -218,11 +220,11 @@ class Walker(private val db: Db, private val settings: SettingsStore, val fog: F
         if (prev != null && prev.time > 0 && f.time <= prev.time && !f.simulated) return
         val step = track.add(f)
         if (step == null) {
-            if (!track.hasGps(f.time)) _live.update { if (prev == null || prev.time <= 0 || f.accuracy <= prev.accuracy) it.copy(fix = f) else it }
+            if (!track.hasGps(f.time)) _live.update { (if (prev == null || prev.time <= 0 || f.accuracy <= prev.accuracy) it.copy(fix = f) else it).copy(weak = true) }
             return
         }
         val patchHere = Tastes.patchOf(step.lat, step.lon)
-        _live.update { it.copy(fix = f.copy(lat = step.lat, lon = step.lon), tooFast = step.fast, taste = Tastes.of(patchHere)) }
+        _live.update { it.copy(fix = f.copy(lat = step.lat, lon = step.lon), tooFast = step.fast, weak = false, taste = Tastes.of(patchHere)) }
         if (!Tastes.known(patchHere)) scope.launch { Tastes.ensure(patchHere) }
         val s = settings.now()
         if (f.time - lastWeather > 10 * 60_000) { lastWeather = f.time; scope.launch { weather(step.lat, step.lon) } }
@@ -247,8 +249,8 @@ class Walker(private val db: Db, private val settings: SettingsStore, val fog: F
         val day = dayOf(f.time)
         // the fog
         val freshCells = ArrayList<Long>()
-        val leaderStage = s.team.firstOrNull()?.let { dao.pet(it) }?.stage ?: 1
-        val reveal = Growth.reveal(leaderStage, s.breezeUntil > f.time)
+        val leader = s.team.firstOrNull()?.let { dao.pet(it) }
+        val reveal = Growth.reveal(leader?.stage ?: 1, s.breezeUntil > f.time, leader?.bond ?: 0.0)
         for ((la, lo) in points) Grid.around(la, lo, reveal) { if (fog.add(it)) freshCells += it }
         if (freshCells.isNotEmpty()) { dao.insertCells(freshCells.map { Cell(it, f.time) }); fog.changed() }
 
@@ -302,7 +304,7 @@ class Walker(private val db: Db, private val settings: SettingsStore, val fog: F
         val now2 = settings.now()
         scentCheck(now2, points, f.time)
         residentCheck(now2, points, f.time)
-        wildCheck(now2, points, f.time, step.lat, step.lon, Tastes.of(patchHere), rise, set)
+        wildCheck(now2, points, f.time, step.lat, step.lon, Tastes.of(patchHere), rise, set, f.accuracy)
         callCheck(day, f.time, rise, set)
         if (f.time - savedAt > 60_000) { savedAt = f.time; settings.update { it.copy(lastLat = step.lat, lastLon = step.lon) } }
     }
@@ -330,7 +332,7 @@ class Walker(private val db: Db, private val settings: SettingsStore, val fog: F
             val sp = Catalog[p0.species]
             val gear = Shop.byId[p0.gear]
             var k = share * (if (sp.pace == pace) Growth.PACE_BONUS else 1.0)
-            if (gear != null && sky != null && sky in gear.sky) k *= Shop.GEAR_BONUS
+            if (gear != null && sky != null && sky in gear.sky) k *= Shop.bonus(Shop.level(gear.id, s.owned))
             var p = p0.copy(points = p0.points + points * k, meters = p0.meters + moved,
                 bond = (p0.bond + bond * (if (p0.gear == "crown") 1.5 else 1.0) + moved / 20_000.0 * share).coerceAtMost(10.0),
                 skies = if (sky != null && moved > 0) parseMap(p0.skies).plus(sky.name, moved).pack() else p0.skies)
@@ -505,12 +507,14 @@ class Walker(private val db: Db, private val settings: SettingsStore, val fog: F
         }
     }
 
-    private suspend fun wildCheck(s: Settings, points: List<Pair<Double, Double>>, at: Long, lat: Double, lon: Double, taste: Taste?, rise: Long, set: Long) {
+    private suspend fun wildCheck(s: Settings, points: List<Pair<Double, Double>>, at: Long, lat: Double, lon: Double, taste: Taste?, rise: Long, set: Long, accuracy: Float = 0f) {
         val dao = db.dao()
         val day = dayOf(at)
         // reaching a shadow
         val live = s.shadows.filter { it.until > at }
-        val reached = live.firstOrNull { sh -> points.any { Grid.distance(it.first, it.second, sh.lat, sh.lon) <= REACH_M + 10 } }
+        // GPS slack (#21): standing at the cloud with the dot wandering a few metres off still counts
+        val reach = REACH_M + 10 + accuracy.coerceIn(0f, 20f)
+        val reached = live.firstOrNull { sh -> points.any { Grid.distance(it.first, it.second, sh.lat, sh.lon) <= reach } }
         if (reached != null) {
             val p = Pet(species = reached.species, name = names(reached.species), stage = 1, lat = reached.lat, lon = reached.lon, shiny = Random.nextInt(16) == 0, born = at)
             val id = dao.insert(p)

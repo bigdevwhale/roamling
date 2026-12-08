@@ -6,6 +6,24 @@ line "<!-- tg", then 2-4 short lines in Russian for users (what is new, what is 
 then close it like any HTML comment. The release notes carry it, and the chat bot posts those lines.
 -->
 
+## [1.5.0] - 2026-12-08
+
+### Added
+- **Hearts mean something (idea from the chat):** every two of the leader's hearts part the fog 5% wider (up to 25% at ten), and a grown companion with all ten hearts changes its form without a branch stone. The passport says what the hearts give now and what the next step brings.
+- **More to spend cones on:** an egg from the stall (120 cones, into a free pocket – whose it is, you see at the hatching), and weather gear can be sewn up twice: ×1.45 for 100 cones, then ×1.6 for 200 more.
+- **The walk says when GPS fails (#21, #19):** a note on the walk panel – a weak signal (with its ± metres), no signal at all, or riding too fast – instead of the fog just standing still. Reaching a cloud now allows for the GPS's own slack, as Fogwalk does.
+
+### Fixed
+- **A see-through leader (#25):** purple parts of the creatures were cut away as the magenta background. The cutter now keys only the background joined to the sheet's edge and its own colour; the lilac bunny and a dozen others (the dovefox's wings, the graffiti lizard's stripes, the dawn bird) have their colours back.
+- **Upside down on a turned map (#24):** companions, clouds with their «?», places and district badges stand upright when the map is turned, and taps on them land again.
+
+<!-- tg
+Вожак больше не просвечивает: фиолетовые зверьки (сирень, голубелис и другие) снова целиком в цвете
+На повёрнутой карте зверьки и тучки больше не стоят вверх ногами
+Если GPS ловит плохо или пропал – на прогулке появится подсказка, а не просто стоящий туман
+Шишки есть куда тратить: яйцо из лавки и «подшить» снаряжение; сердечки вожака раздвигают туман шире, а с десятью форма меняется без камня
+-->
+
 ## [1.4.0] - 2026-12-04
 
 ### Added
