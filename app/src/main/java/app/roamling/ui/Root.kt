@@ -80,8 +80,16 @@ class Nav {
     val stack = mutableStateListOf<Screen>()
     /** An open bottom sheet by name: team, scent, quests, call, walk. */
     var sheet by mutableStateOf<String?>(null)
-    fun push(s: Screen) { stack.add(s) }
-    fun pop() { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) }
+    /** The sheet each screen was opened from, to go back into it (#30): a pet opened in the backpack returns to the backpack. */
+    private val from = ArrayList<String?>()
+    fun push(s: Screen, sheet: String? = null) { stack.add(s); while (from.size < stack.size - 1) from.add(null); from.add(sheet) }
+    fun pop() {
+        if (stack.isEmpty()) return
+        stack.removeAt(stack.lastIndex)
+        val back = from.removeLastOrNull()
+        while (from.size > stack.size) from.removeAt(from.lastIndex)
+        if (back != null) sheet = back
+    }
 }
 
 private data class Rows(val pets: List<Pet>, val walks: List<Walk>, val days: List<Day>, val finds: List<Find>, val entries: List<Entry>)

@@ -146,6 +146,14 @@ object Heavens {
         return if (lat < 0) (north + 2) % 4 else north
     }
 
+    /**
+     * The bench as the season has it (#31): snow in winter, leaves in autumn, flowers in spring – by the month where
+     * you are (the south has them the other way round), and winter any day it's snowing.
+     */
+    fun bench(ms: Long, lat: Double, sky: Sky?): String =
+        if (sky == Sky.SNOW || sky == Sky.BLIZZARD) "bench_winter_bg"
+        else when (season(ms, lat)) { 0 -> "bench_winter_bg"; 1 -> "bench_spring_bg"; 3 -> "bench_autumn_bg"; else -> "bench_bg" }
+
     /** How dark it is, 0 day … 1 night, with twilight between; for the scene's sky. */
     fun night(ms: Long, rise: Long, set: Long): Float {
         val tw = 50 * 60_000L

@@ -62,11 +62,16 @@ private fun stageName(p: Pet) = when (p.stage) { 0 -> tr("яйцо", "egg"); 1 -
 
 /** One companion in a list: picture, name, stage and how far to the next. */
 @Composable
-fun PetRow(p: Pet, sub: String? = null, onClick: () -> Unit, trailing: @Composable () -> Unit = {}) {
+fun PetRow(p: Pet, sub: String? = null, onClick: () -> Unit, mark: String? = null, trailing: @Composable () -> Unit = {}) {
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).card().clickable(onClick = onClick).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
         PetBadge(p, 54.dp)
         Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-            Text(if (p.stage == 0) tr("Яйцо", "Egg") else p.name, style = T.bodyB)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(if (p.stage == 0) tr("Яйцо", "Egg") else p.name, style = T.bodyB, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                // where it is now (#27): in the backpack, or living out on the map
+                if (mark != null) Text(mark, style = T.tiny.copy(color = C.acc), maxLines = 1, modifier = Modifier.padding(start = 6.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(50))
+                    .background(C.acc.copy(alpha = .14f)).padding(horizontal = 7.dp, vertical = 1.dp))
+            }
             Text(sub ?: if (p.stage == 0) tr("ещё ${fmt1(p.eggLeft / 1000)} км в рюкзаке", "${fmt1(p.eggLeft / 1000)} km more in the backpack")
                 else "${Catalog[p.species].name} · ${stageName(p)}", style = T.small)
             if (p.stage < 3) Meter(Growth.progress(p), Modifier.padding(top = 4.dp), h = 5.dp)
@@ -84,7 +89,7 @@ fun TeamSheet(d: Data, nav: Nav) {
             "The leader gets all the growth, the two companions half each. Eggs warm in the pockets as you walk."), style = T.small)
         Section(tr("В рюкзаке", "In the backpack"))
         d.team.forEachIndexed { i, p ->
-            PetRow(p, (if (i == 0) tr("Вожак · ", "Leader · ") else tr("Спутник · ", "Companion · ")) + Catalog[p.species].name, { nav.sheet = null; nav.push(Screen.PetInfo(p.id)) }) {
+            PetRow(p, (if (i == 0) tr("Вожак · ", "Leader · ") else tr("Спутник · ", "Companion · ")) + Catalog[p.species].name, { nav.sheet = null; nav.push(Screen.PetInfo(p.id), "team") }) {
                 if (i > 0) Ghost(tr("Вожак", "Lead"), small = true) { c.write { toTeam(p.id, 0) } }
             }
         }
@@ -94,7 +99,7 @@ fun TeamSheet(d: Data, nav: Nav) {
         if (d.den.isNotEmpty()) {
             Section(tr("В логове", "In the den"))
             d.den.forEach { p ->
-                PetRow(p, onClick = { nav.sheet = null; nav.push(Screen.PetInfo(p.id)) }) {
+                PetRow(p, onClick = { nav.sheet = null; nav.push(Screen.PetInfo(p.id), "team") }) {
                     Ghost(if (d.team.size < 3) tr("В рюкзак", "Take") else tr("Сменить", "Swap"), small = true) {
                         c.write { if (d.team.size < 3) toTeam(p.id, d.team.size) else toTeam(p.id, 2) }
                     }

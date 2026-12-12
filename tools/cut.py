@@ -164,7 +164,7 @@ def main():
             g = g.resize((960, round(960 * g.height / g.width)), Image.LANCZOS)
             g.save(OUT / f"{b}.webp", "WEBP", quality=88, method=6)
             print(b)
-    for scene in ("bench", "den"):
+    for scene in ("bench", "den", "bench_spring", "bench_autumn", "bench_winter"):   # the bench in every season (#31)
         if (SHEETS / f"{scene}.png").exists() and (not want or scene in want):
             g = key(Image.open(SHEETS / f"{scene}.png"))
             g = g.resize((768, round(768 * g.height / g.width)), Image.LANCZOS)

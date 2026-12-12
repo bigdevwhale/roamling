@@ -85,6 +85,28 @@ object Growth {
     }
 
     /** Others of its species that hatched or joined before it: it is a twin when there are any (#7). */
+    /**
+     * Which wild one comes (#28): a kind you don't have yet is the likeliest, one you have comes the more rarely the
+     * more of it you have, and a kind you have three of with every form grown stops coming by itself (a lure still
+     * calls it). So warm dusks don't bring the tenth firefly. Null when nobody is left to come.
+     */
+    fun pickWild(cands: List<Species>, pets: List<Pet>, rnd: kotlin.random.Random = kotlin.random.Random): Species? {
+        val have = pets.filter { it.stage > 0 }.groupingBy { it.species }.eachCount()
+        val weights = cands.map { sp ->
+            val n = have[sp.id] ?: 0
+            when {
+                n == 0 -> 1.0
+                n >= 3 && formsMissing(sp.id, pets).isEmpty() -> 0.0
+                else -> 0.35 / (n * n)
+            }
+        }
+        val total = weights.sum()
+        if (total <= 0) return null
+        var r = rnd.nextDouble() * total
+        cands.forEachIndexed { i, sp -> r -= weights[i]; if (r <= 0 && weights[i] > 0) return sp }
+        return cands.indices.last { weights[it] > 0 }.let { cands[it] }
+    }
+
     fun twinsOf(p: Pet, pets: List<Pet>): List<Pet> = pets.filter { it.species == p.species && it.id != p.id && it.stage > 0 }
 
     /** Grown forms of its species nobody of yours has yet, by index. */

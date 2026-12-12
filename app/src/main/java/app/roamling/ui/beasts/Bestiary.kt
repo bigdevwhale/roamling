@@ -77,6 +77,8 @@ private val forms = SPECIES.sumOf { it.forms.size }
 @Composable
 fun BestiaryScreen(d: Data, nav: Nav) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    var where by rememberSaveable { mutableIntStateOf(0) }
+    var order by rememberSaveable { mutableIntStateOf(0) }
     Column(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 16.dp)) {
         app.roamling.ui.art.Banner("banner_bestiary", tr("Бестиарий", "Bestiary"),
             tr("Видов ${d.met.size} из ${SPECIES.size} · форм ${d.forms.size} из $forms", "Species ${d.met.size} of ${SPECIES.size} · forms ${d.forms.size} of $forms"), Modifier.padding(top = 8.dp),
@@ -98,14 +100,43 @@ fun BestiaryScreen(d: Data, nav: Nav) {
                         repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
-            } else {
-                Spacer(Modifier.height(8.dp))
-                d.pets.filter { it.stage > 0 }.sortedWith(compareBy({ it.id !in d.s.team }, { -it.stage }, { it.id })).forEach { p ->
-                    PetRow(p, onClick = { nav.push(Screen.PetInfo(p.id)) })
-                }
-            }
+            } else Mine(d, nav, where, { where = it }, order, { order = it })
             Spacer(Modifier.height(20.dp))
         }
+    }
+}
+
+/**
+ * Your own companions (#26, #27): who is where – all, the backpack, the den, out on the map – and in what order:
+ * by kind and age, so twins lie side by side and the spare ones are easy to let go, or by growth, or the newest first.
+ */
+@Composable
+private fun Mine(d: Data, nav: Nav, where: Int, onWhere: (Int) -> Unit, order: Int, onOrder: (Int) -> Unit) {
+    val all = d.pets.filter { it.stage > 0 }
+    val inTeam = d.team.map { it.id }.toSet()
+    fun place(p: app.roamling.data.Pet) = when { p.id in d.residents -> 3; p.id in inTeam -> 1; else -> 2 }
+    val counts = (1..3).associateWith { k -> all.count { place(it) == k } }
+    androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        listOf(tr("Все · ${all.size}", "All · ${all.size}"), tr("В рюкзаке · ${counts[1]}", "Backpack · ${counts[1]}"), tr("В логове · ${counts[2]}", "Den · ${counts[2]}"), tr("На карте · ${counts[3]}", "On the map · ${counts[3]}"))
+            .forEachIndexed { i, label -> if (i == 0 || counts[i]!! > 0 || where == i) app.roamling.ui.components.Chip(label, where == i) { onWhere(i) } }
+    }
+    Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(tr("Порядок:", "Order:"), style = T.small, modifier = Modifier.padding(end = 8.dp))
+        listOf(tr("по видам", "by kind"), tr("по росту", "by growth"), tr("новые", "newest")).forEachIndexed { i, label ->
+            Text(label, style = T.smallB.copy(color = if (order == i) C.acc else C.mute), modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { onOrder(i) }.padding(horizontal = 6.dp, vertical = 4.dp))
+        }
+    }
+    val shown = all.filter { where == 0 || place(it) == where }
+    fun mark(p: app.roamling.data.Pet) = when (place(p)) { 3 -> tr("на карте", "on the map"); 1 -> if (d.s.team.firstOrNull() == p.id) tr("вожак", "leader") else tr("в рюкзаке", "backpack"); else -> null }
+    if (shown.isEmpty()) Text(tr("Здесь пока никого.", "Nobody here yet."), style = T.small, modifier = Modifier.padding(top = 12.dp))
+    when (order) {
+        0 -> shown.groupBy { it.species }.entries.sortedWith(compareBy({ -it.value.size }, { Catalog[it.key].name })).forEach { (sp, list) ->
+            // a kind with twins gets a header, so the spare ones stand out
+            if (list.size > 1) Section(Catalog[sp].name + " · " + list.size)
+            list.sortedWith(compareBy({ -it.stage }, { it.id })).forEach { p -> PetRow(p, onClick = { nav.push(Screen.PetInfo(p.id)) }, mark = mark(p)) }
+        }
+        1 -> shown.sortedWith(compareBy({ -it.stage }, { -Growth.progress(it) }, { it.id })).forEach { p -> PetRow(p, onClick = { nav.push(Screen.PetInfo(p.id)) }, mark = mark(p)) }
+        else -> shown.sortedByDescending { it.born }.forEach { p -> PetRow(p, onClick = { nav.push(Screen.PetInfo(p.id)) }, mark = mark(p)) }
     }
 }
 

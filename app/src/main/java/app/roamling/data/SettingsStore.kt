@@ -77,6 +77,8 @@ data class Settings(
     val breezeUntil: Long = 0,
     /** Twins let go to live at a place on the map (#7, #11). */
     val residents: List<Resident> = emptyList(),
+    /** How thick the fog lies on the map (#32): 1 thick, down to a light haze. */
+    val fog: Float = 1f,
 ) {
     fun json(): JSONObject = JSONObject().apply {
         put("onboarded", onboarded); put("theme", theme); put("team", JSONArray(team)); put("eggs", JSONArray(eggs)); put("eggSlots", eggSlots)
@@ -87,7 +89,7 @@ data class Settings(
         put("seen", JSONArray(seen.toList())); put("told", JSONArray(told.toList())); put("health", health); put("pedometer", pedometer); put("notify", notify)
         put("decor", JSONObject().apply { decor.forEach { (k, v) -> put(k, v) } })
         put("seals", JSONObject().apply { seals.forEach { (k, v) -> put(k.toString(), v) } }); put("finale", finale)
-        put("breezes", breezes); put("breezeUntil", breezeUntil); put("residents", JSONArray(residents.map { it.json() }))
+        put("breezes", breezes); put("breezeUntil", breezeUntil); put("residents", JSONArray(residents.map { it.json() })); put("fog", fog.toDouble())
     }
 
     companion object {
@@ -106,6 +108,7 @@ data class Settings(
                 j.optLong("finale"),
                 j.optInt("breezes"), j.optLong("breezeUntil"),
                 j.optJSONArray("residents")?.let { a -> (0 until a.length()).map { Resident.of(a.getJSONObject(it)) } } ?: emptyList(),
+                j.optDouble("fog", 1.0).toFloat(),
             )
         }
     }

@@ -152,6 +152,7 @@ fun MapScreen(d: Data, nav: Nav, live: Live) {
         homeDistrict = d.home, hereDistrict = live.fix?.let { app.roamling.domain.Story.sectorOf(it.lat, it.lon) }, kinds = kinds,
         residents = d.s.residents.mapNotNull { r -> d.byId[r.pet]?.let { p ->
             Dweller(p.id, r.lat, r.lon, "pet_${p.species}_${Growth.frame(p)}", d.entries.none { it.ref == "visit:${p.id}:${d.monday}" } && now - r.at >= Growth.SETTLE_MS) } },
+        fog = d.s.fog,
     )
     LaunchedEffect(Unit) { lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { while (true) { map.invalidate(); delay(50) } } }
     val fix = live.fix

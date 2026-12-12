@@ -141,7 +141,7 @@ private fun TopLine(d: Data, w: Weather?, page: Int, onPage: (Int) -> Unit) {
 @Composable
 private fun RestStop(d: Data, nav: Nav, w: Weather?, night: Float, now: Long) {
     val ctx = LocalContext.current
-    val bg = Art.get(ctx, "bench_bg")
+    val bg = Art.get(ctx, app.roamling.domain.Heavens.bench(now, d.s.lastLat, w?.sky)) ?: Art.get(ctx, "bench_bg")
     BoxWithConstraints(Modifier.fillMaxSize().clip(RoundedCornerShape(0.dp))) {
         val W = maxWidth; val H = maxHeight
         // the picture fills the width and stands on the bottom; the sky above it is painted

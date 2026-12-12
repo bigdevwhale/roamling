@@ -223,6 +223,12 @@ fun SettingsPage(d: Data, nav: Nav) {
                 Section(tr("Тема", "Theme"))
                 val themes = listOf("system", "light", "dark")
                 Segments(listOf(tr("Как в системе", "System"), tr("Светлая", "Light"), tr("Тёмная", "Dark")), themes.indexOf(d.s.theme).coerceAtLeast(0)) { i -> c.write { settings.update { it.copy(theme = themes[i]) } } }
+                // how thick the fog lies over the unwalked map (#32); what's walked stays clear either way
+                Section(tr("Туман на карте", "Fog on the map"))
+                val fogs = listOf(1f, .85f, .65f, .45f)
+                Segments(listOf(tr("Густой", "Thick"), tr("Обычный", "Usual"), tr("Лёгкий", "Light"), tr("Дымка", "Haze")),
+                    fogs.indexOfFirst { kotlin.math.abs(it - d.s.fog) < .01f }.coerceAtLeast(0)) { i -> c.write { settings.update { it.copy(fog = fogs[i]) } } }
+                Text(tr("Чем легче туман, тем лучше видны улицы под ним. Пройденное открыто всегда.", "The lighter the fog, the better the streets under it show. What you've walked is always clear."), style = T.small, modifier = Modifier.padding(top = 4.dp))
                 Section(tr("Язык", "Language"))
                 val langs = listOf("", "ru", "en")
                 Segments(listOf(tr("Как в системе", "System"), "Русский", "English"), langs.indexOf(currentLanguage()).coerceAtLeast(0)) { setLanguage(langs[it]) }

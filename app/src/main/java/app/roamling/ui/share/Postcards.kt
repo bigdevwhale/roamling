@@ -275,7 +275,7 @@ class Painter(private val ctx: Context, private val d: Data, private val routes:
         frame(c, tr("МОЙ РЮКЗАК", "MY BACKPACK"), tr("вожак и двое спутников", "a leader and two companions"))
         val r = RectF(70f, 210f, W - 70f, 1010f)
         val side = .1f
-        c.scene("bench_bg", r, .5f, side)
+        c.scene(app.roamling.domain.Heavens.bench(System.currentTimeMillis(), d.s.lastLat, app.roamling.domain.WeatherApi.last()?.sky), r, .5f, side)
         // the picture is wider than the card shows: positions as fractions of the whole picture
         val iw = r.width() / (1 - 2 * side); val ih = iw * 1.5f
         fun px(fx: Float) = r.left + (fx - side) * iw

@@ -24,6 +24,7 @@ import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -51,6 +52,8 @@ class Scene(
     val kinds: Map<Long, Int> = emptyMap(),
     /** Companions living out on the map (#7, #11). */
     val residents: List<Dweller> = emptyList(),
+    /** How thick the fog is (#32), 1 thick. */
+    val fog: Float = 1f,
 )
 
 /** A resident as the map draws it: its sprite, and whether this week's gift still waits. */
@@ -159,6 +162,7 @@ class FogOverlay(private val ctx: Context, private val fog: FogStore, private va
         val f = fogBitmap ?: return
         val l = (ax * cacheOx + bx).toFloat(); val t = (ay * cacheOy + by).toFloat()
         dst.set(l, t, l + (f.width * scale * ax / cacheAx).toFloat(), t + (f.height * scale * ay / cacheAy).toFloat())
+        blit.alpha = (s.fog.coerceIn(.3f, 1f) * 255).roundToInt()
         c.drawBitmap(f, null, dst, blit)
     }
 

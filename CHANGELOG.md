@@ -6,6 +6,24 @@ line "<!-- tg", then 2-4 short lines in Russian for users (what is new, what is 
 then close it like any HTML comment. The release notes carry it, and the chat bot posts those lines.
 -->
 
+## [1.6.0] - 2026-12-12
+
+### Added
+- **The bench in every season (#31):** the rest stop has its spring (flowers, first green), autumn (yellow grass, leaves, mushrooms) and winter (snow, frost, bare branches) – by the month where you are (the south the other way round), and winter on any snowy day. The backpack postcard follows the season too.
+- **Fog density, as in Fogwalk (#32):** Settings → View → «Fog on the map»: dense, normal, light or haze – the lighter, the better the streets show under it. Walked ground stays open always.
+- **Filters and order in «Mine» (#26, #27):** all, the backpack, the den, out on the map – with counts – and by kind (twins side by side under a header), by growth or the newest first. Each companion carries a mark: leader, in the backpack or on the map.
+
+### Fixed
+- **Back to the backpack (#30):** a companion opened from the backpack returns there with «back», not to the meadow.
+- **Endless fireflies (#28):** a wild one you don't have yet now comes far more often than one you have; the more you have of a kind, the rarer it comes, and a kind with three companions and every form grown stops coming by itself (a lure still calls it).
+
+<!-- tg
+Лавочка на привале теперь меняется по сезонам: весной цветы, осенью листья, зимой снег
+Туман на карте можно сделать легче – в настройках, как в Fogwalk
+В бестиарии «Мои» – фильтры (рюкзак, логово, на карте) и сортировка по видам и росту; видно, кто живёт на карте
+Светлячки больше не приходят без конца: новые виды появляются чаще, а «назад» из попутчика возвращает в рюкзак
+-->
+
 ## [1.5.0] - 2026-12-08
 
 ### Added

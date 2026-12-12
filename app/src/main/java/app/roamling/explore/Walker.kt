@@ -536,7 +536,8 @@ class Walker(private val db: Db, private val settings: SettingsStore, val fog: F
         if (cands.isEmpty()) return
         // the more rarely a weather comes, the surer its guest
         if (Random.nextFloat() > .55f) return
-        spawn(cands[Random.nextInt(cands.size)].id, lat, lon, at, false)
+        val pick = Growth.pickWild(cands, dao.petList()) ?: return
+        spawn(pick.id, lat, lon, at, false)
     }
 
     private suspend fun spawn(species: String, lat: Double, lon: Double, at: Long, lured: Boolean) {
