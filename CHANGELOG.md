@@ -6,6 +6,15 @@ line "<!-- tg", then 2-4 short lines in Russian for users (what is new, what is 
 then close it like any HTML comment. The release notes carry it, and the chat bot posts those lines.
 -->
 
+## [1.6.1] - 2026-12-13
+
+### Fixed
+- **A purple sky over the bench (#34, #35):** the new spring, autumn and winter scenes kept their magenta background instead of letting the real sky through – the cutter read the background from all four corners, and a scene's bottom corners are ground. It reads only the magenta ones now; the three seasonal pictures are cut again and the weather's sky shows above the bench.
+
+<!-- tg
+Небо над лавочкой снова настоящее: в зимней, весенней и осенней сцене вместо неба была пурпурная заливка
+-->
+
 ## [1.6.0] - 2026-12-12
 
 ### Added

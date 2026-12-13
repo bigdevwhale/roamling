@@ -45,7 +45,9 @@ def key(im):
         return min(p[0], p[2]) - p[1]
 
     corners = [px[0, 0], px[w - 1, 0], px[0, h - 1], px[w - 1, h - 1]]
-    bg = tuple(sorted(c[i] for c in corners)[1] for i in range(3))
+    # a scene fills its bottom corners with ground (the seasonal benches, Roamling #34): only magenta corners tell the background
+    pink = [c for c in corners if mag(c) > 60] or corners
+    bg = tuple(sorted(c[i] for c in pink)[len(pink) // 2] for i in range(3))
     bgm = bytearray(w * h)
 
     def far(p):  # a purple thing touching the edge (a yoga mat) is not the background
