@@ -1,6 +1,8 @@
 package app.roamling.data
 
 import android.content.Context
+import androidx.room.AutoMigration
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
@@ -65,6 +67,8 @@ data class Walk(
     val finds: Int = 0,
     val lat: Double = 0.0,
     val lon: Double = 0.0,
+    /** The walk's own name (#10), "" when it has none. */
+    @ColumnInfo(defaultValue = "") val name: String = "",
 )
 
 @Entity(primaryKeys = ["walk", "at"])
@@ -122,6 +126,10 @@ interface Dao0 {
     @Insert suspend fun insert(w: Walk): Long
     @Update suspend fun update(w: Walk)
     @Query("DELETE FROM Walk WHERE id = :id") suspend fun deleteWalk(id: Long)
+    @Query("DELETE FROM Waypoint WHERE walk = :id") suspend fun deleteRoute(id: Long)
+    /** A walk taken out of the diary (#39): its row and its route; the fog it cleared and what it gave stay. */
+    @androidx.room.Transaction suspend fun forgetWalk(id: Long) { deleteRoute(id); deleteWalk(id) }
+    @Query("UPDATE Walk SET name = :name WHERE id = :id") suspend fun renameWalk(id: Long, name: String)
 
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertWaypoints(w: List<Waypoint>)
     @Query("SELECT * FROM Waypoint WHERE walk = :walk ORDER BY at") suspend fun route(walk: Long): List<Waypoint>
@@ -152,7 +160,8 @@ interface Dao0 {
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun grant(e: Entry): Long
 }
 
-@Database(entities = [Pet::class, Walk::class, Waypoint::class, Cell::class, Patch::class, Day::class, Find::class, Entry::class], version = 1, exportSchema = true)
+@Database(entities = [Pet::class, Walk::class, Waypoint::class, Cell::class, Patch::class, Day::class, Find::class, Entry::class], version = 2, exportSchema = true,
+    autoMigrations = [AutoMigration(from = 1, to = 2)])
 abstract class Db : RoomDatabase() {
     abstract fun dao(): Dao0
 

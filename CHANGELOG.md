@@ -6,6 +6,23 @@ line "<!-- tg", then 2-4 short lines in Russian for users (what is new, what is 
 then close it like any HTML comment. The release notes carry it, and the chat bot posts those lines.
 -->
 
+## [1.7.0] - 2026-12-18
+
+### Added
+- **The weather in words (#43, #42):** tap the weather on the rest stop. The sky and the temperature in a sentence, the wind, the clouds, sunrise and sunset, the next six hours; «What to put on» – the gear that helps in this weather, who wears it, what's in the den or the shop; «Who may come now» – the conditions that hold right now (a thaw, poplar fluff, golden hour…) and, for the rest, when they come.
+- **The hook (#38, #41):** a cloud or the scent's find across water or behind a fence is pulled in from up to 150 m past your reach – once a day, for 10 to 40 cones, the farther the dearer.
+- **Name a walk, delete a walk (#10, #39):** on a walk's page. A deleted walk leaves the diary with its route and kilometres; the fog it cleared, the finds and the companions' growth stay.
+- **Companions by hearts (#37):** a new order in «Mine», each with its hearts shown.
+
+### Fixed
+- **Clouds at sea (#36, #40):** a cloud now shows up only on a path walked before or on the walk's own trail – ahead first, then to the sides, then behind; with nothing walked around it doesn't come, and a lure isn't spent.
+
+<!-- tg
+Нажмите на погоду на привале: она расписана словами, видно, что надеть и кто из диких может прийти – оттепель, тополиный пух и прочее.
+Появился крюк: тучку или находку за водой и забором можно достать раз в день за шишки. Тучки больше не появляются в море – только на хоженых дорожках.
+Прогулки можно называть и удалять, а попутчиков – сортировать по сердечкам.
+-->
+
 ## [1.6.1] - 2026-12-13
 
 ### Fixed

@@ -50,6 +50,7 @@ import app.roamling.domain.tr
 import app.roamling.explore.Live
 import app.roamling.explore.WalkService
 import app.roamling.geo.Grid
+import app.roamling.domain.Hook
 import app.roamling.ui.Data
 import app.roamling.ui.Nav
 import app.roamling.ui.art.Creature
@@ -286,7 +287,7 @@ private fun WalkPanel(d: Data, live: Live) {
                 c.write { if (walker.breeze()) say(tr("Ветерок выпущен: полчаса туман тает шире", "The breeze is out: the fog melts wider for half an hour")) }
             }
             if (d.s.lures > 0) Ghost(tr("Приманка · ${d.s.lures}", "Lure · ${d.s.lures}"), m(1f), small = true) {
-                c.write { if (!walker.lure()) say(tr("Сейчас никто не придёт: не та погода и не тот час", "Nobody will come now: wrong weather, wrong hour")) }
+                c.write { if (!walker.lure()) say(tr("Сейчас никто не придёт: не та погода, не тот час или рядом нет хоженых дорожек", "Nobody will come now: wrong weather, wrong hour, or no walked paths near")) }
             }
         }
         if (both) Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) { Things { Modifier.weight(it) } }
@@ -316,6 +317,7 @@ private fun PickCard(p: Pick, d: Data, live: Live, onClose: () -> Unit) {
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { Pic("find_${sc.item}", 90.dp) }
                 Text(app.roamling.domain.bi(sc.place).replaceFirstChar { it.uppercase() }, style = T.h2)
                 Text(tr("Вожак чует здесь: ", "The leader smells here: ") + Finds.name(sc.item).lowercase() + ". " + dist(sc.lat, sc.lon), style = T.body)
+                if (!sc.done) HookLine(d, live, sc.lat, sc.lon, null, onClose)
             }
             is Pick.OfShadow -> {
                 val sp = Catalog[p.s.species]
@@ -323,6 +325,7 @@ private fun PickCard(p: Pick, d: Data, live: Live, onClose: () -> Unit) {
                 Text(tr("Кто-то в тумане", "Someone in the fog"), style = T.h2)
                 Text(tr("Подойдите ближе – и он пойдёт с вами. ", "Come closer and it will come along. ") + dist(p.s.lat, p.s.lon) +
                     tr(". Ждёт ещё ${((p.s.until - System.currentTimeMillis()) / 60_000).coerceAtLeast(0)} мин.", ". Waits ${((p.s.until - System.currentTimeMillis()) / 60_000).coerceAtLeast(0)} more min."), style = T.body)
+                HookLine(d, live, p.s.lat, p.s.lon, p.s, onClose)
             }
             is Pick.District -> {
                 val dist = d.district(p.key)
@@ -356,6 +359,47 @@ private fun PickCard(p: Pick, d: Data, live: Live, onClose: () -> Unit) {
             }
         }
         Btn(tr("Понятно", "OK"), Modifier.fillMaxWidth().padding(top = 14.dp)) { onClose() }
+    }
+}
+
+/**
+ * The hook (#38, #41), offered for a cloud or the scent's find out of reach: across water, behind a fence. Once a day,
+ * for cones – the farther, the dearer.
+ */
+@Composable
+private fun HookLine(d: Data, live: Live, lat: Double, lon: Double, shadow: app.roamling.data.Shadow?, onClose: () -> Unit) {
+    val c = LocalContext.current.container
+    val here = live.fix ?: return
+    val beyond = Grid.distance(here.lat, here.lon, lat, lon) - app.roamling.explore.Walker.REACH_M
+    if (beyond <= 0) return
+    val used = d.entries.any { it.ref == Hook.ref(d.today) }
+    val price = Hook.price(beyond)
+    Column(Modifier.fillMaxWidth().padding(top = 12.dp).card(color = C.track).padding(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Pic("hook", 34.dp)
+            Text(tr("Крюк", "The hook"), style = T.bodyB, modifier = Modifier.weight(1f).padding(start = 8.dp))
+            if (!used && beyond <= Hook.RANGE_M) { Ico("cone", 18.dp); Text(" $price", style = T.numS) }
+        }
+        Text(when {
+            used -> tr("Крюк сегодня уже бросали. Завтра можно снова – или подойдите пешком.", "The hook's been thrown today. Again tomorrow – or walk up.")
+            beyond > Hook.RANGE_M -> tr("Крюк долетает на ${Hook.RANGE_M.roundToInt()} м дальше шага – подойдите ещё на ${fmt((beyond - Hook.RANGE_M).roundToInt() + 1)} м.",
+                "The hook flies ${Hook.RANGE_M.roundToInt()} m past your reach – come ${fmt((beyond - Hook.RANGE_M).roundToInt() + 1)} m closer.")
+            else -> tr("Если не дойти – через воду, за забор – достаньте крюком. Раз в день, чем дальше, тем дороже.", "Can't get there – across water, behind a fence? Pull it in. Once a day; the farther, the dearer.")
+        }, style = T.small, modifier = Modifier.padding(top = 4.dp))
+        if (!used && beyond <= Hook.RANGE_M) Btn(tr("Бросить крюк · $price", "Throw the hook · $price"), Modifier.fillMaxWidth().padding(top = 8.dp), enabled = d.cones >= price, small = true) {
+            c.write {
+                when (walker.hook(shadow)) {
+                    Hook.Result.DONE -> {}
+                    Hook.Result.NO_CONES -> say(tr("Не хватает шишек", "Not enough cones"))
+                    Hook.Result.USED -> say(tr("Крюк сегодня уже бросали", "The hook's been thrown today"))
+                    Hook.Result.FAR -> say(tr("Слишком далеко для крюка", "Too far for the hook"))
+                    Hook.Result.NO_FIX -> say(tr("Пока не знаю, где вы", "Don't know where you are yet"))
+                    Hook.Result.GONE -> say(tr("Уже ушёл", "It's gone"))
+                }
+            }
+            onClose()
+        }
+        if (!used && beyond <= Hook.RANGE_M && d.cones < price) Text(tr("Шишек: ${d.cones} из $price", "Cones: ${d.cones} of $price"), style = T.tiny, modifier = Modifier.padding(top = 4.dp))
     }
 }
 

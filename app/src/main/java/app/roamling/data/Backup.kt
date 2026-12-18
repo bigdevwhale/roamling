@@ -30,7 +30,7 @@ object Backup {
                 val route = JSONArray()
                 routes[w.id].orEmpty().forEach { p -> route.put(p.at).put(round(p.lat)).put(round(p.lon)) }
                 put(JSONObject().put("id", w.id).put("start", w.start).put("end", w.end).put("meters", w.meters).put("steps", w.steps).put("patches", w.patches)
-                    .put("tastes", w.tastes).put("sky", w.sky).put("temp", w.temp).put("finds", w.finds).put("lat", w.lat).put("lon", w.lon).put("route", route))
+                    .put("tastes", w.tastes).put("sky", w.sky).put("temp", w.temp).put("finds", w.finds).put("lat", w.lat).put("lon", w.lon).put("name", w.name).put("route", route))
             }
         })
         o.put("days", JSONArray().apply {
@@ -69,7 +69,7 @@ object Backup {
             val id = w.getLong("id")
             w.optJSONArray("route")?.let { r -> for (j in 0 until r.length() / 3) route += Waypoint(id, r.getLong(j * 3), r.getDouble(j * 3 + 1), r.getDouble(j * 3 + 2)) }
             Walk(id, w.getLong("start"), w.getLong("end"), w.optDouble("meters", 0.0), w.optInt("steps"), w.optInt("patches"), w.optString("tastes"), w.optString("sky"),
-                w.optDouble("temp", -999.0), w.optInt("finds"), w.optDouble("lat", 0.0), w.optDouble("lon", 0.0))
+                w.optDouble("temp", -999.0), w.optInt("finds"), w.optDouble("lat", 0.0), w.optDouble("lon", 0.0), w.optString("name"))
         } } }
         val days = arr("days").let { a -> (0 until a.length()).map { i -> a.getJSONArray(i).let { d ->
             Day(d.getLong(0), d.getInt(1), d.getDouble(2), d.getInt(3), d.getInt(4), d.getBoolean(5)) } } }

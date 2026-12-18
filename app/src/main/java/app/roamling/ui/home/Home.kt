@@ -96,7 +96,7 @@ fun HomeScreen(d: Data, nav: Nav, live: Live) {
     val (rise, set) = if (w != null && w.sunrise > 0) w.sunrise to w.sunset else Heavens.sun(now, lat, live.fix?.lon ?: d.s.lastLon)
     val night = Heavens.night(now, rise, set)
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        TopLine(d, w, pager.currentPage) { scope.launch { pager.animateScrollToPage(it) } }
+        TopLine(d, w, pager.currentPage, onWeather = { nav.sheet = "weather" }) { scope.launch { pager.animateScrollToPage(it) } }
         HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth()) { page ->
             if (page == 0) RestStop(d, nav, w, night, now) else Den(d, nav, night)
         }
@@ -105,7 +105,7 @@ fun HomeScreen(d: Data, nav: Nav, live: Live) {
 }
 
 @Composable
-private fun TopLine(d: Data, w: Weather?, page: Int, onPage: (Int) -> Unit) {
+private fun TopLine(d: Data, w: Weather?, page: Int, onWeather: () -> Unit, onPage: (Int) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             // two tabs, so the den is found without knowing about the swipe
@@ -120,12 +120,14 @@ private fun TopLine(d: Data, w: Weather?, page: Int, onPage: (Int) -> Unit) {
                 }
             }
             Spacer(Modifier.weight(1f))
-            if (w != null) {
+            // the weather opens in words (#43, #42)
+            if (w != null) Row(Modifier.padding(end = 6.dp).clip(RoundedCornerShape(50)).background(C.track).clickable(onClick = onWeather).padding(start = 6.dp, end = 8.dp, top = 3.dp, bottom = 3.dp),
+                verticalAlignment = Alignment.CenterVertically) {
                 Pic("stamp_${w.sky.stamp}", 24.dp)
-                Text("${w.temp.roundToInt()}°", style = T.smallB, modifier = Modifier.padding(start = 4.dp, end = 10.dp))
+                Text("${w.temp.roundToInt()}°", style = T.smallB, modifier = Modifier.padding(start = 4.dp), maxLines = 1, softWrap = false)
             }
             Ico("cone", 22.dp)
-            Text(fmt(d.cones), style = T.numS, modifier = Modifier.padding(start = 4.dp))
+            Text(fmt(d.cones), style = T.numS, modifier = Modifier.padding(start = 4.dp), maxLines = 1, softWrap = false)
         }
         val goal = d.s.stepGoal
         ChapterLine(d)

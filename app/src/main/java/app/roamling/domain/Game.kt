@@ -302,6 +302,44 @@ object Finds {
     }
 }
 
+/**
+ * The hook (#38, #41): once a day a cloud or the scent's find that stands across water or behind a fence is pulled
+ * in from up to [RANGE_M] past the reach. The farther, the dearer, so walking up stays the cheap way.
+ */
+object Hook {
+    const val RANGE_M = 150.0
+    /** Cones for a throw [beyondM] past the reach: 10, and 5 more for every 25 m. */
+    fun price(beyondM: Double): Int = 10 + kotlin.math.ceil(beyondM.coerceAtLeast(0.0) / 25).toInt() * 5
+    fun ref(day: Long) = "hook:$day"
+    enum class Result { DONE, FAR, USED, NO_CONES, NO_FIX, GONE }
+}
+
+/** Where a shadow may show up (#36, #40): only on a spot walked before or on the walk's own trail. */
+object Spawn {
+    /** How far from the drawn spot a walked one may be. */
+    const val NEAR_M = 80.0
+
+    /**
+     * A walked spot for a shadow seen from ([lat], [lon]) heading [heading]: tried ahead at the usual distance
+     * ([r] picks it, [swing] sways the heading), then to the sides and behind; then any walked spot 60–250 m away.
+     * Null when nothing around was ever walked.
+     */
+    fun spot(lat: Double, lon: Double, heading: Double, walked: List<Pair<Double, Double>>, lured: Boolean, r: Double, swing: Double): Pair<Double, Double>? {
+        if (walked.isEmpty()) return null
+        val near = walked.filter { (a, b) -> app.roamling.geo.Grid.distance(lat, lon, a, b) <= 400 }
+        if (near.isEmpty()) return null
+        val d0 = if (lured) 70.0 else 150.0 + r * 120
+        for (turn in listOf(0.0, -45.0, 45.0, -90.0, 90.0, 180.0)) for (k in listOf(1.0, .7)) {
+            val (la0, lo0) = app.roamling.geo.Grid.offset(lat, lon, d0 * k, heading + swing + turn)
+            near.minByOrNull { (a, b) -> app.roamling.geo.Grid.distance(la0, lo0, a, b) }
+                ?.takeIf { (a, b) -> app.roamling.geo.Grid.distance(la0, lo0, a, b) <= NEAR_M && app.roamling.geo.Grid.distance(lat, lon, a, b) >= 40 }
+                ?.let { return it }
+        }
+        val lo = if (lured) 40.0 else 60.0; val hi = if (lured) 150.0 else 250.0
+        return near.filter { (a, b) -> app.roamling.geo.Grid.distance(lat, lon, a, b) in lo..hi }.maxByOrNull { (a, b) -> app.roamling.geo.Grid.distance(lat, lon, a, b) }
+    }
+}
+
 /** Things the cones buy. */
 object Shop {
     class Thing(val id: String, val ru: String, val en: String, val price: Int, val kind: Int, val helpRu: String = "", val helpEn: String = "", val sky: Set<Sky> = emptySet()) {

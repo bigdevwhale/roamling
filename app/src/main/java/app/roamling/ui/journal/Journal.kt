@@ -22,6 +22,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -61,6 +63,7 @@ import app.roamling.ui.Screen
 import app.roamling.ui.art.Ico
 import app.roamling.ui.art.Pic
 import app.roamling.ui.components.Bars
+import app.roamling.ui.components.Btn
 import app.roamling.ui.components.Empty
 import app.roamling.ui.components.Meter
 import app.roamling.ui.components.Page
@@ -115,7 +118,8 @@ private fun Walks(d: Data, nav: Nav) {
         Row(Modifier.fillMaxWidth().padding(bottom = 8.dp).card().clickable { nav.push(Screen.WalkInfo(w.id)) }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Pic("stamp_${(skyOf(w) ?: Sky.CLOUDS).stamp}", 46.dp)
             Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                Text("${fmt1(w.meters / 1000)} ${tr("км", "km")} · ${dur(((w.end - w.start) / 1000).toInt())}", style = T.bodyB)
+                if (w.name.isNotBlank()) Text(w.name, style = T.bodyB, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("${fmt1(w.meters / 1000)} ${tr("км", "km")} · ${dur(((w.end - w.start) / 1000).toInt())}", style = if (w.name.isNotBlank()) T.small else T.bodyB)
                 Text(tr("новых клочков: ${w.patches}", "new patches: ${w.patches}") + (if (w.finds > 0) tr(" · находок: ${w.finds}", " · finds: ${w.finds}") else "") +
                     (skyOf(w)?.let { " · " + it.title.lowercase() } ?: ""), style = T.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 TasteStripe(parseMap(w.tastes), Modifier.padding(top = 5.dp))
@@ -254,7 +258,12 @@ fun WalkPage(id: Long, d: Data, nav: Nav) {
     val w = d.walks.firstOrNull { it.id == id } ?: run { nav.pop(); return }
     val route by produceState<List<Waypoint>>(emptyList(), id) { value = c.dao.route(id) }
     val finds = d.finds.filter { it.at in w.start..w.end }
-    Page(fmtDayYear(dayOf(w.start)), { nav.pop() }, action = { ShareButton { nav.sheet = "cards:walk:${w.id}" } }) {
+    // a name of its own (#10) and a way out of the diary (#39)
+    var naming by remember { mutableStateOf(false) }
+    var forgetting by remember { mutableStateOf(false) }
+    val walking = d.s.walking && d.walks.firstOrNull()?.id == w.id
+    Page(w.name.ifBlank { fmtDayYear(dayOf(w.start)) }, { nav.pop() }, action = { ShareButton { nav.sheet = "cards:walk:${w.id}" } }) {
+        if (w.name.isNotBlank()) Text(fmtDayYear(dayOf(w.start)), style = T.small, modifier = Modifier.padding(bottom = 6.dp))
         Box(Modifier.fillMaxWidth().height(240.dp).card(), contentAlignment = Alignment.Center) {
             if (route.size >= 2) Route(route, Modifier.fillMaxSize().padding(16.dp)) else Empty(tr("Маршрута нет", "No route"))
             Pic("stamp_${(skyOf(w) ?: Sky.CLOUDS).stamp}", 60.dp, Modifier.align(Alignment.TopEnd).padding(8.dp))
@@ -276,6 +285,25 @@ fun WalkPage(id: Long, d: Data, nav: Nav) {
             Section(tr("Находки", "Finds"))
             finds.forEach { f -> Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) { Pic("find_${f.item}", 36.dp); Text(Finds.name(f.item), style = T.bodyB, modifier = Modifier.padding(start = 10.dp)) } }
         }
+        Row(Modifier.fillMaxWidth().padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            app.roamling.ui.components.Ghost(if (w.name.isBlank()) tr("Назвать", "Name it") else tr("Переименовать", "Rename"), Modifier.weight(1f)) { naming = true }
+            if (!walking) app.roamling.ui.components.Ghost(tr("Удалить", "Delete"), Modifier.weight(1f), color = C.bad) { forgetting = true }
+        }
+    }
+    if (naming) {
+        var name by remember { mutableStateOf(w.name) }
+        app.roamling.ui.components.Popup({ naming = false }) {
+            Text(tr("Название прогулки", "The walk's name"), style = T.h2)
+            app.roamling.ui.components.Field(name, { name = it.take(60) }, tr("К маяку, вдоль реки, первый снег…", "To the lighthouse, along the river, first snow…"), Modifier.fillMaxWidth().padding(top = 10.dp))
+            Btn(tr("Сохранить", "Save"), Modifier.fillMaxWidth().padding(top = 14.dp)) { val n = name.trim(); c.write { dao.renameWalk(w.id, n) }; naming = false }
+        }
+    }
+    if (forgetting) app.roamling.ui.components.Popup({ forgetting = false }) {
+        Text(tr("Удалить прогулку?", "Delete the walk?"), style = T.h2)
+        Text(tr("Она уйдёт из дневника вместе с маршрутом, её километры – из статистики. Открытый туман, находки и рост попутчиков останутся.",
+            "It leaves the diary with its route, and its kilometres leave the stats. The fog it cleared, the finds and the companions' growth stay."), style = T.body, modifier = Modifier.padding(top = 6.dp))
+        Btn(tr("Удалить", "Delete"), Modifier.fillMaxWidth().padding(top = 14.dp), color = C.bad) { forgetting = false; nav.pop(); c.write { dao.forgetWalk(w.id) } }
+        app.roamling.ui.components.Ghost(tr("Оставить", "Keep it"), Modifier.fillMaxWidth().padding(top = 8.dp)) { forgetting = false }
     }
 }
 

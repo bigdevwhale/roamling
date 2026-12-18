@@ -122,7 +122,7 @@ private fun Mine(d: Data, nav: Nav, where: Int, onWhere: (Int) -> Unit, order: I
     }
     Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(tr("Порядок:", "Order:"), style = T.small, modifier = Modifier.padding(end = 8.dp))
-        listOf(tr("по видам", "by kind"), tr("по росту", "by growth"), tr("новые", "newest")).forEachIndexed { i, label ->
+        listOf(tr("по видам", "by kind"), tr("по росту", "by growth"), tr("по сердечкам", "by hearts"), tr("новые", "newest")).forEachIndexed { i, label ->
             Text(label, style = T.smallB.copy(color = if (order == i) C.acc else C.mute), modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { onOrder(i) }.padding(horizontal = 6.dp, vertical = 4.dp))
         }
     }
@@ -136,6 +136,12 @@ private fun Mine(d: Data, nav: Nav, where: Int, onWhere: (Int) -> Unit, order: I
             list.sortedWith(compareBy({ -it.stage }, { it.id })).forEach { p -> PetRow(p, onClick = { nav.push(Screen.PetInfo(p.id)) }, mark = mark(p)) }
         }
         1 -> shown.sortedWith(compareBy({ -it.stage }, { -Growth.progress(it) }, { it.id })).forEach { p -> PetRow(p, onClick = { nav.push(Screen.PetInfo(p.id)) }, mark = mark(p)) }
+        // the closest friends first (#37)
+        2 -> shown.sortedWith(compareBy({ -it.bond }, { -it.stage }, { it.id })).forEach { p ->
+            PetRow(p, onClick = { nav.push(Screen.PetInfo(p.id)) }, mark = mark(p)) {
+                Row(verticalAlignment = Alignment.CenterVertically) { app.roamling.ui.art.Ico("heart", 18.dp, dim = p.bond < 1); Text(" ${p.bond.toInt()}", style = T.numS) }
+            }
+        }
         else -> shown.sortedByDescending { it.born }.forEach { p -> PetRow(p, onClick = { nav.push(Screen.PetInfo(p.id)) }, mark = mark(p)) }
     }
 }

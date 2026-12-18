@@ -25,6 +25,8 @@ import app.roamling.domain.Call
 import app.roamling.domain.Catalog
 import app.roamling.domain.FogStore
 import app.roamling.domain.Group
+import app.roamling.domain.Hook
+import app.roamling.domain.Spawn
 import app.roamling.domain.Growth
 import app.roamling.domain.Heavens
 import app.roamling.domain.Now
@@ -473,6 +475,12 @@ class Walker(private val db: Db, private val settings: SettingsStore, val fog: F
         if (sc.day != dayOf(at)) { points.lastOrNull()?.let { daily(it.first, it.second) }; return }
         if (sc.done) { if (sc.n < scentsPerDay(s)) points.lastOrNull()?.let { daily(it.first, it.second) }; return }
         if (points.none { Grid.distance(it.first, it.second, sc.lat, sc.lon) <= REACH_M }) return
+        takeScent(s, at)
+    }
+
+    /** The scent's find is taken: walked up to, or pulled in by the hook (#38). */
+    private suspend fun takeScent(s: Settings, at: Long) {
+        val sc = s.scent
         val dao = db.dao()
         val find = Find(item = sc.item, at = at, lat = sc.lat, lon = sc.lon, place = sc.place, ref = "scent:${sc.day}:${sc.n}")
         val fid = dao.insert(find)
@@ -515,13 +523,7 @@ class Walker(private val db: Db, private val settings: SettingsStore, val fog: F
         // GPS slack (#21): standing at the cloud with the dot wandering a few metres off still counts
         val reach = REACH_M + 10 + accuracy.coerceIn(0f, 20f)
         val reached = live.firstOrNull { sh -> points.any { Grid.distance(it.first, it.second, sh.lat, sh.lon) <= reach } }
-        if (reached != null) {
-            val p = Pet(species = reached.species, name = names(reached.species), stage = 1, lat = reached.lat, lon = reached.lon, shiny = Random.nextInt(16) == 0, born = at)
-            val id = dao.insert(p)
-            settings.update { st -> st.copy(shadows = st.shadows - reached, met = st.met + "$day:${reached.species}", team = if (st.team.size < 3) st.team + id else st.team) }
-            _events.tryEmit(Event.Joined(p.copy(id = id)))
-            return
-        }
+        if (reached != null) { join(reached, at); return }
         if (live.size != s.shadows.size) settings.update { it.copy(shadows = live) }
         // the rainbow's end gives a find
         if (s.rainbowUntil > at && points.any { Grid.distance(it.first, it.second, s.rainbowLat, s.rainbowLon) <= REACH_M } && dao.grant(Entry("rainbow:$day", at, 10)) != -1L) {
@@ -540,16 +542,54 @@ class Walker(private val db: Db, private val settings: SettingsStore, val fog: F
         spawn(pick.id, lat, lon, at, false)
     }
 
-    private suspend fun spawn(species: String, lat: Double, lon: Double, at: Long, lured: Boolean) {
-        val dist0 = if (lured) 70.0 else 150.0 + Random.nextDouble() * 120
-        val (la0, lo0) = Grid.offset(lat, lon, dist0, heading + Random.nextDouble(-35.0, 35.0))
-        // the spot as before, moved onto the nearest pavement walked before if one is close (#3): not inside a fenced school yard
-        val near = (_live.value.trail + db.dao().allWaypoints().takeLast(20_000).map { it.lat to it.lon })
-            .minByOrNull { (a, b) -> Grid.distance(la0, lo0, a, b) }?.takeIf { (a, b) -> Grid.distance(la0, lo0, a, b) <= PAVEMENT_M }
-        val (la, lo) = near ?: (la0 to lo0)
+    /** A shadow reached – walked up to or pulled in by the hook (#41): it joins. */
+    private suspend fun join(sh: Shadow, at: Long) {
+        val dao = db.dao()
+        val p = Pet(species = sh.species, name = names(sh.species), stage = 1, lat = sh.lat, lon = sh.lon, shiny = Random.nextInt(16) == 0, born = at)
+        val id = dao.insert(p)
+        settings.update { st -> st.copy(shadows = st.shadows - sh, met = st.met + "${dayOf(at)}:${sh.species}", team = if (st.team.size < 3) st.team + id else st.team) }
+        _events.tryEmit(Event.Joined(p.copy(id = id)))
+    }
+
+    /**
+     * A shadow shows up ahead – but only on a pavement walked before or on this walk's own trail (#36, #40): a cloud
+     * used to stay where it fell when no pavement was near, out at sea or across a motorway. Ahead first, then to the
+     * sides, then behind; no walked spot around at all, and it doesn't come this time. False when it didn't.
+     */
+    private suspend fun spawn(species: String, lat: Double, lon: Double, at: Long, lured: Boolean): Boolean {
+        val walked = _live.value.trail + db.dao().allWaypoints().takeLast(20_000).map { it.lat to it.lon }
+        val spot = Spawn.spot(lat, lon, heading, walked, lured, Random.nextDouble(), Random.nextDouble(-35.0, 35.0)) ?: return false
+        val (la, lo) = spot
         val dist = Grid.distance(lat, lon, la, lo)
         settings.update { it.copy(shadows = it.shadows + Shadow(species, la, lo, at + 25 * 60_000, lured)) }
         _events.tryEmit(Event.ShadowNear(species, dist.toInt()))
+        return true
+    }
+
+    /**
+     * The hook (#38, #41): a cloud or the scent's find out of reach – across water, behind a fence – pulled in from
+     * up to [Hook.RANGE_M] past the reach, once a day, for cones. [shadow] null pulls in the scent's find.
+     */
+    suspend fun hook(shadow: Shadow?): Hook.Result = serial {
+        val s = settings.now()
+        val f = _live.value.fix ?: return@serial Hook.Result.NO_FIX
+        val at = System.currentTimeMillis()
+        val (la, lo) = if (shadow != null) {
+            if (s.shadows.none { it == shadow && it.until > at }) return@serial Hook.Result.GONE
+            shadow.lat to shadow.lon
+        } else {
+            val sc = s.scent
+            if (sc.day != dayOf(at) || sc.done) return@serial Hook.Result.GONE
+            sc.lat to sc.lon
+        }
+        val beyond = Grid.distance(f.lat, f.lon, la, lo) - REACH_M
+        if (beyond > Hook.RANGE_M) return@serial Hook.Result.FAR
+        val dao = db.dao()
+        val price = Hook.price(beyond)
+        if (dao.entryList().sumOf { it.cones } < price) return@serial Hook.Result.NO_CONES
+        if (dao.grant(Entry(Hook.ref(dayOf(at)), at, -price)) == -1L) return@serial Hook.Result.USED
+        if (shadow != null) join(shadow, at) else takeScent(s, at)
+        Hook.Result.DONE
     }
 
     /** Lets out a bottled breeze: the fog parts twice as wide for half an hour (#13). False when there is none or no walk. */
@@ -570,8 +610,8 @@ class Walker(private val db: Db, private val settings: SettingsStore, val fog: F
         val (rise, set) = sun(at, f.lat, f.lon, WeatherApi.last())
         val cands = nowAt(at, f.lat, Tastes.of(Tastes.patchOf(f.lat, f.lon)), rise, set).wilds().filter { it.group != Group.LEGEND }
         if (cands.isEmpty()) return@serial false
+        if (!spawn(cands.random().id, f.lat, f.lon, at, true)) return@serial false
         settings.update { it.copy(lures = it.lures - 1) }
-        spawn(cands.random().id, f.lat, f.lon, at, true)
         true
     }
 
@@ -694,8 +734,6 @@ class Walker(private val db: Db, private val settings: SettingsStore, val fog: F
         const val MAX_SPEED = 8.5
         const val FILL_STEP = 8.0
         const val REACH_M = 35.0
-        /** How far a shadow may move to stand on a pavement walked before. */
-        const val PAVEMENT_M = 80.0
 
         /** A name for a newcomer, from its species' list. */
         fun names(species: String): String {
