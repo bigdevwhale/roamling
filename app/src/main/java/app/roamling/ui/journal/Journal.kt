@@ -261,11 +261,19 @@ fun WalkPage(id: Long, d: Data, nav: Nav) {
     // a name of its own (#10) and a way out of the diary (#39)
     var naming by remember { mutableStateOf(false) }
     var forgetting by remember { mutableStateOf(false) }
+    var big by remember { mutableStateOf(false) }
     val walking = d.s.walking && d.walks.firstOrNull()?.id == w.id
     Page(w.name.ifBlank { fmtDayYear(dayOf(w.start)) }, { nav.pop() }, action = { ShareButton { nav.sheet = "cards:walk:${w.id}" } }) {
         if (w.name.isNotBlank()) Text(fmtDayYear(dayOf(w.start)), style = T.small, modifier = Modifier.padding(bottom = 6.dp))
         Box(Modifier.fillMaxWidth().height(240.dp).card(), contentAlignment = Alignment.Center) {
-            if (route.size >= 2) Route(route, Modifier.fillMaxSize().padding(16.dp)) else Empty(tr("Маршрута нет", "No route"))
+            if (route.size < 2) Empty(tr("Маршрута нет", "No route"))
+            else if (app.roamling.BuildConfig.SHOTS || android.os.Build.FINGERPRINT == "robolectric") Route(route, Modifier.fillMaxSize().padding(16.dp))
+            else {
+                app.roamling.ui.map.RouteMap(route, false, Modifier.fillMaxSize().padding(3.dp).clip(RoundedCornerShape(8.dp)))
+                // the still map gives its touches to the page: a tap opens the big one
+                Box(Modifier.fillMaxSize().clickable { big = true })
+                Text("© OpenStreetMap", style = T.tiny.copy(color = Color(0xFF2E2618)), modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp).background(Color(0xAAFFFFFF)).padding(horizontal = 4.dp))
+            }
             Pic("stamp_${(skyOf(w) ?: Sky.CLOUDS).stamp}", 60.dp, Modifier.align(Alignment.TopEnd).padding(8.dp))
         }
         Row(Modifier.padding(top = 12.dp)) {
@@ -273,6 +281,10 @@ fun WalkPage(id: Long, d: Data, nav: Nav) {
                 .forEach { (v, l) -> Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) { Text(v, style = T.num); Text(l, style = T.tiny, textAlign = TextAlign.Center) } }
         }
         if (w.temp > -200) Text(tr("Погода: ", "Weather: ") + (skyOf(w)?.title?.lowercase() ?: "—") + ", ${w.temp.roundToInt()}°", style = T.small, modifier = Modifier.padding(top = 10.dp))
+        // what the walk itself brought (#52)
+        val earned = d.entries.filter { it.cones > 0 && it.at in w.start..w.end && !it.ref.startsWith("quest:") && !it.ref.startsWith("release:") }.sumOf { it.cones }
+        if (earned > 0) Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) { Ico("cone", 20.dp)
+            Text(tr("Собрано на прогулке: ", "Gathered on the walk: ") + app.roamling.domain.count(earned, "шишка", "шишки", "шишек", "cone", "cones"), style = T.smallB, modifier = Modifier.padding(start = 6.dp)) }
         Section(tr("Что ели", "What they ate"))
         val m = parseMap(w.tastes)
         TasteStripe(m)
@@ -296,6 +308,13 @@ fun WalkPage(id: Long, d: Data, nav: Nav) {
             Text(tr("Название прогулки", "The walk's name"), style = T.h2)
             app.roamling.ui.components.Field(name, { name = it.take(60) }, tr("К маяку, вдоль реки, первый снег…", "To the lighthouse, along the river, first snow…"), Modifier.fillMaxWidth().padding(top = 10.dp))
             Btn(tr("Сохранить", "Save"), Modifier.fillMaxWidth().padding(top = 14.dp)) { val n = name.trim(); c.write { dao.renameWalk(w.id, n) }; naming = false }
+        }
+    }
+    if (big) androidx.compose.ui.window.Dialog({ big = false }, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(Modifier.fillMaxSize().background(C.bg)) {
+            app.roamling.ui.map.RouteMap(route, true, Modifier.fillMaxSize())
+            Text("© OpenStreetMap", style = T.tiny.copy(color = Color(0xFF2E2618)), modifier = Modifier.align(Alignment.BottomStart).padding(8.dp).background(Color(0xAAFFFFFF)).padding(horizontal = 4.dp))
+            Btn(tr("Закрыть", "Close"), Modifier.align(Alignment.BottomCenter).padding(bottom = 28.dp)) { big = false }
         }
     }
     if (forgetting) app.roamling.ui.components.Popup({ forgetting = false }) {

@@ -22,7 +22,23 @@ MAX = 320
 # how far from the background colour a magenta-ish pixel still counts as background when it joins the edge
 FAR = int(__import__("os").environ.get("CUT_FAR", "200"))
 # sheets whose own purple sits close to the magenta: lilac's flowers leaked out at 200 (#25)
-FAR_FOR = {"lilac": 130}
+FAR_FOR = {"lilac": 130, "burr": 110, "lily": 110, "sunbeam": 130, "haymow": 130}
+# flowers of nearly the background's own magenta: enclosed spots of it are petals there, not holes (but between the legs)
+PETALS = {"burr", "lily"}
+POCKETS = True
+# frames whose pale mist caught the background's pink: turned back to white
+MIST = {("haymow", 4)}
+
+
+def mist(im):
+    px = im.load()
+    for y in range(im.height):
+        for x in range(im.width):
+            r, g, b, a = px[x, y]
+            m = min(r, b)
+            if a and m > 130 and m - g > 12:
+                px[x, y] = (m, m, max(b, m), min(a, 150))
+    return im
 
 EGGS = ["green", "water", "stone", "height", "dusk", "sky", "snow", "globe"]
 FINDS = ["acorn", "coin", "pebble", "feather", "leaf", "key", "cone", "shell", "cap", "bell", "lavender", "glass", "crystal", "horseshoe", "chestnut", "postcard"]
@@ -64,7 +80,7 @@ def key(im):
     for y in range(h):
         for x in range(w):
             r, g, b, a = px[x, y]
-            near_bg = abs(r - bg[0]) + abs(g - bg[1]) + abs(b - bg[2]) < 90
+            near_bg = (POCKETS or y % (h // 2) > h // 2 * .68) and abs(r - bg[0]) + abs(g - bg[1]) + abs(b - bg[2]) < 90
             if not bgm[y * w + x] and not near_bg:
                 continue
             m = min(r, b) - g  # how magenta
@@ -137,11 +153,13 @@ def main():
         if not f.exists():
             print("missing", s.id)
             continue
-        global FAR
+        global FAR, POCKETS
+        POCKETS = s.id not in PETALS
         far0, FAR = FAR, FAR_FOR.get(s.id, FAR)
         for n, fr in enumerate(frames(f, 3, 2)):
-            save(fr, f"pet_{s.id}_{n}")
+            save(mist(fr) if (s.id, n) in MIST else fr, f"pet_{s.id}_{n}")
         FAR = far0
+        POCKETS = True
         print("pet", s.id)
     for sheet, names, prefix, cols, rows, size in (("eggs", EGGS, "egg", 4, 2, 200), ("finds", FINDS, "find", 4, 4, 160), ("decor", DECOR, "decor", 4, 4, 240),
                                                    ("gear", GEAR, "gear", 4, 3, 160), ("places", PLACES, "place", 4, 4, 200), ("icons", ICONS, "ic", 4, 4, 128), ("stamps", [str(i) for i in range(12)], "stamp", 4, 3, 220)):

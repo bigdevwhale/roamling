@@ -31,6 +31,12 @@ data class Shadow(val species: String = "", val lat: Double = 0.0, val lon: Doub
     companion object { fun of(o: JSONObject) = Shadow(o.optString("s"), o.optDouble("lat"), o.optDouble("lon"), o.optLong("until"), o.optBoolean("lured")) }
 }
 
+/** A saved line-up of the backpack (#50): the leader first. */
+data class Squad(val name: String, val pets: List<Long>) {
+    fun json() = JSONObject().put("name", name).put("pets", JSONArray(pets))
+    companion object { fun of(o: JSONObject) = Squad(o.optString("name"), o.optJSONArray("pets")?.let { a -> (0 until a.length()).map { a.getLong(it) } } ?: emptyList()) }
+}
+
 data class Settings(
     val onboarded: Boolean = false,
     val theme: String = "system",
@@ -79,6 +85,12 @@ data class Settings(
     val residents: List<Resident> = emptyList(),
     /** How thick the fog lies on the map (#32): 1 thick, down to a light haze. */
     val fog: Float = 1f,
+    /** The fog's colour (#55): a key of [app.roamling.domain.FogTint]. */
+    val fogTint: String = "",
+    /** Saved line-ups of the backpack (#50). */
+    val squads: List<Squad> = emptyList(),
+    /** Little marks of what each patch tastes of, on the map (#46). */
+    val marks: Boolean = true,
 ) {
     fun json(): JSONObject = JSONObject().apply {
         put("onboarded", onboarded); put("theme", theme); put("team", JSONArray(team)); put("eggs", JSONArray(eggs)); put("eggSlots", eggSlots)
@@ -90,6 +102,7 @@ data class Settings(
         put("decor", JSONObject().apply { decor.forEach { (k, v) -> put(k, v) } })
         put("seals", JSONObject().apply { seals.forEach { (k, v) -> put(k.toString(), v) } }); put("finale", finale)
         put("breezes", breezes); put("breezeUntil", breezeUntil); put("residents", JSONArray(residents.map { it.json() })); put("fog", fog.toDouble())
+        put("fogTint", fogTint); put("squads", JSONArray(squads.map { it.json() })); put("marks", marks)
     }
 
     companion object {
@@ -109,6 +122,8 @@ data class Settings(
                 j.optInt("breezes"), j.optLong("breezeUntil"),
                 j.optJSONArray("residents")?.let { a -> (0 until a.length()).map { Resident.of(a.getJSONObject(it)) } } ?: emptyList(),
                 j.optDouble("fog", 1.0).toFloat(),
+                j.optString("fogTint"), j.optJSONArray("squads")?.let { a -> (0 until a.length()).map { Squad.of(a.getJSONObject(it)) } } ?: emptyList(),
+                j.optBoolean("marks", true),
             )
         }
     }

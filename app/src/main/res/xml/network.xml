@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- maps.mail.ru (a map-data server reachable where foreign ones are throttled) is signed under HARICA's 2021 root,
+     which Android before 14 doesn't carry; the root is trusted for that host only. -->
+<network-security-config>
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="false">maps.mail.ru</domain>
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="@raw/harica_root_2021" />
+        </trust-anchors>
+    </domain-config>
+</network-security-config>

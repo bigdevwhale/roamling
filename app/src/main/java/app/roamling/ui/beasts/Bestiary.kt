@@ -76,7 +76,7 @@ private val forms = SPECIES.sumOf { it.forms.size }
 
 @Composable
 fun BestiaryScreen(d: Data, nav: Nav) {
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var tab by rememberSaveable { mutableIntStateOf(app.roamling.ui.Start.sub.also { app.roamling.ui.Start.sub = 0 }) }
     var where by rememberSaveable { mutableIntStateOf(0) }
     var order by rememberSaveable { mutableIntStateOf(0) }
     Column(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 16.dp)) {
@@ -89,11 +89,12 @@ fun BestiaryScreen(d: Data, nav: Nav) {
                     shown.forEachIndexed { i, p -> PetArt(p, if (i == 0) 70.dp else 56.dp, phase = i * .3f, flip = i % 2 == 1) }
                 }
             })
-        Segments(listOf(tr("Все виды", "All species"), tr("Мои · ${d.pets.count { it.stage > 0 }}", "Mine · ${d.pets.count { it.stage > 0 }}")), tab, Modifier.padding(top = 10.dp)) { tab = it }
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+        Segments(listOf(tr("Все виды", "All species"), tr("Формы", "Forms"), tr("Мои · ${d.pets.count { it.stage > 0 }}", "Mine · ${d.pets.count { it.stage > 0 }}")), tab, Modifier.padding(top = 10.dp)) { tab = it }
+        if (tab == 1) Forms(d, nav, Modifier.weight(1f)) else Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             if (tab == 0) Group.entries.forEach { g ->
                 val list = Catalog.of(g)
                 Section(g.title + " · " + list.count { it.id in d.met } + "/" + list.size)
+                if (g == Group.HOME) Text(homeLine(d), style = T.small, modifier = Modifier.padding(bottom = 8.dp))
                 list.chunked(4).forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 8.dp)) {
                         row.forEach { sp -> SpeciesTile(sp, sp.id in d.met, Modifier.weight(1f)) { nav.push(Screen.SpeciesInfo(sp.id)) } }
@@ -120,10 +121,11 @@ private fun Mine(d: Data, nav: Nav, where: Int, onWhere: (Int) -> Unit, order: I
         listOf(tr("Все · ${all.size}", "All · ${all.size}"), tr("В рюкзаке · ${counts[1]}", "Backpack · ${counts[1]}"), tr("В логове · ${counts[2]}", "Den · ${counts[2]}"), tr("На карте · ${counts[3]}", "On the map · ${counts[3]}"))
             .forEachIndexed { i, label -> if (i == 0 || counts[i]!! > 0 || where == i) app.roamling.ui.components.Chip(label, where == i) { onWhere(i) } }
     }
-    Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(tr("Порядок:", "Order:"), style = T.small, modifier = Modifier.padding(end = 8.dp))
+    // wraps whole words to the next line instead of squeezing the last one into a column (#55)
+    androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.Center) {
+        Text(tr("Порядок:", "Order:"), style = T.small, modifier = Modifier.padding(end = 4.dp, top = 4.dp))
         listOf(tr("по видам", "by kind"), tr("по росту", "by growth"), tr("по сердечкам", "by hearts"), tr("новые", "newest")).forEachIndexed { i, label ->
-            Text(label, style = T.smallB.copy(color = if (order == i) C.acc else C.mute), modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { onOrder(i) }.padding(horizontal = 6.dp, vertical = 4.dp))
+            Text(label, style = T.smallB.copy(color = if (order == i) C.acc else C.mute), maxLines = 1, softWrap = false, modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { onOrder(i) }.padding(horizontal = 6.dp, vertical = 4.dp))
         }
     }
     val shown = all.filter { where == 0 || place(it) == where }
@@ -154,10 +156,59 @@ private fun SpeciesTile(sp: Species, met: Boolean, modifier: Modifier, onClick: 
     }
 }
 
+/** Every grown form in one place (#49): all, the ones you have or still miss, and by the taste they grow from. */
+@Composable
+private fun Forms(d: Data, nav: Nav, modifier: Modifier) {
+    var have by rememberSaveable { mutableIntStateOf(0) }
+    var taste by rememberSaveable { mutableIntStateOf(-1) }
+    val all = androidx.compose.runtime.remember { SPECIES.flatMap { sp -> sp.forms.indices.map { sp to it } } }
+    fun got(sp: Species, i: Int) = "${sp.id}:$i" in d.forms
+    val shown = all.filter { (sp, i) -> (taste < 0 || sp.forms[i].taste.ordinal == taste) && (have == 0 || got(sp, i) == (have == 1)) }
+    Column(modifier) {
+        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(tr("Все", "All"), tr("Есть", "Mine"), tr("Ещё нет", "Missing")).forEachIndexed { i, s -> app.roamling.ui.components.Chip(s, have == i) { have = i } }
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Taste.entries.forEach { t ->
+                val on = taste == t.ordinal
+                Box(Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(if (on) C.acc else C.card2).clickable { taste = if (on) -1 else t.ordinal }.padding(vertical = 5.dp), contentAlignment = Alignment.Center) { Ico(t.icon, 24.dp) }
+            }
+        }
+        Text((if (taste >= 0) Taste.entries[taste].title + ": " else "") + tr("${shown.count { got(it.first, it.second) }} из ${shown.size}", "${shown.count { got(it.first, it.second) }} of ${shown.size}") +
+            tr(" · подросток станет той, чьей еды ел больше", " · a teen grows into the one it was fed for"), style = T.tiny, modifier = Modifier.padding(vertical = 6.dp))
+        androidx.compose.foundation.lazy.grid.LazyVerticalGrid(androidx.compose.foundation.lazy.grid.GridCells.Fixed(3), Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 20.dp)) {
+            items(shown.size, key = { shown[it].first.id + shown[it].second }) { n ->
+                val (sp, i) = shown[n]; val f = sp.forms[i]; val mine = got(sp, i)
+                Column(Modifier.card().clickable { nav.push(Screen.SpeciesInfo(sp.id)) }.padding(vertical = 8.dp, horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Mini(sp.id, 72.dp, dim = !mine, frame = sp.formFrame(i), silhouette = true)
+                    Text(if (mine) f.name else "???", style = T.smallB.copy(color = if (mine) C.ink else C.mute), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Ico(f.taste.icon, 14.dp)
+                        Text(if (sp.id in d.met) sp.name else "???", style = T.tiny, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 3.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Who the well-walked places wait for, and how far it is. */
+private fun homeLine(d: Data): String {
+    val best = app.roamling.domain.Ground.best(d.patchRows)
+    val next = app.roamling.domain.Ground.next(d.met)?.wild?.days ?: return tr("Все, кто живёт на хоженых местах, уже с вами.", "Everyone from the well-walked places is with you.")
+    val so = if (best < next) tr("Самое хоженое место – ${app.roamling.domain.count(best, "день", "дня", "дней", "day", "days")}, следующий ждёт $next.", "Your best walked place: ${app.roamling.domain.count(best, "день", "дня", "дней", "day", "days")}; the next one waits for $next.")
+        else tr("Следующий уже ждёт: пройдите по самым хоженым местам.", "The next one is waiting: walk your best-walked places.")
+    return tr("Приходят туда, где вы гуляете снова и снова. Новые улицы не нужны. ", "They come where you walk again and again. No new streets needed. ") + so
+}
+
 /** How a species is come by. */
 fun howToMeet(sp: Species): String = when {
     sp.group == Group.STARTER -> tr("Стартовый: выбирается в начале; иногда попадается в любом яйце.", "A starter: picked at the start; now and then in any egg.")
-    sp.wild != null -> tr("Дикий: приходит сам, когда ", "Wild: comes by itself when ") + sp.wild.title.lowercase() + tr(". Ищите тень на карте во время прогулки.", ". Look for a shadow on the map during a walk.")
+    sp.group == Group.LEGEND -> tr("Легендарный: приходит сам. Условие – ", "Legendary: comes by itself. What it takes: ") + app.roamling.ui.home.wildRule(sp.wild!!) + "."
+    sp.group == Group.HOME -> tr("Живёт в своей округе. Придёт на место, где вы гуляли ${sp.wild!!.days} ${if (sp.wild.days == 3) "разных дня" else "разных дней"}: ищите тучку на карте во время прогулки.",
+        "Lives on the home ground. Comes to a place you have walked on ${sp.wild!!.days} different days: look for a cloud on the map during a walk.")
+    sp.wild != null -> tr("Дикий: приходит сам. ${sp.wild.title}: ", "Wild: comes by itself. ${sp.wild.title}: ") + app.roamling.ui.home.wildRule(sp.wild) + tr(". Ищите тучку на карте во время прогулки.", ". Look for a cloud on the map during a walk.")
     else -> {
         val t = when (sp.group) { Group.WATER -> Taste.WATER; Group.STONE -> Taste.STONE; Group.HEIGHT -> Taste.HEIGHT; else -> Taste.GREEN }
         tr("Из яйца: такие лежат в тумане на клочках со вкусом «${t.title}».", "From an egg: these lie in the fog on patches tasting of «${t.title}».")

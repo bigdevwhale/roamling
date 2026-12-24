@@ -1,5 +1,9 @@
 package app.roamling
 
+import app.roamling.data.Squad
+import app.roamling.domain.FogTint
+import app.roamling.domain.count
+import app.roamling.explore.Event
 import android.app.Application
 import android.content.Context
 import app.roamling.data.Db
@@ -50,6 +54,10 @@ class AppContainer(context: Context) {
 
     fun write(block: suspend AppContainer.() -> Unit) { scope.launch { block() } }
     fun say(s: String) { news.tryEmit(s) }
+    init {
+        // cones for the way itself (#52) are told where they fall
+        scope.launch { walker.events.collect { e -> if (e is Event.Cones) say("+" + count(e.n, "шишка", "шишки", "шишек", "cone", "cones") + " " + e.why) } }
+    }
 
     /** Health Connect, when it's chosen and allowed, counts the steps of walks too (watches, bands); never the rest of the day. */
     suspend fun syncHealth() {
@@ -88,6 +96,32 @@ class AppContainer(context: Context) {
         if (id in settings.now().owned || !spend("buy:$id", th.price)) return@withLock false
         settings.update { it.copy(owned = it.owned + id) }
         true
+    }
+
+    /** A colour for the fog (#55): bought once, then put on for free. False when the cones don't reach. */
+    suspend fun tint(t: FogTint): Boolean = lock.withLock {
+        if (!t.owned(settings.now().owned)) {
+            if (!spend("buy:${t.ref}", t.price)) return@withLock false
+            settings.update { it.copy(owned = it.owned + t.ref) }
+        }
+        settings.update { it.copy(fogTint = t.id) }; true
+    }
+
+    // the squads (#50): line-ups of the backpack under a name
+    /** Remembers the backpack as it is now, as a new squad or in place of the [at]th. */
+    suspend fun keepSquad(at: Int, name: String) = settings.update { s ->
+        val q = Squad(name, s.team)
+        s.copy(squads = if (at in s.squads.indices) s.squads.toMutableList().also { it[at] = q } else (s.squads + q).take(SQUADS))
+    }
+    suspend fun nameSquad(at: Int, name: String) = settings.update { s -> s.copy(squads = s.squads.mapIndexed { i, q -> if (i == at) q.copy(name = name) else q }) }
+    suspend fun dropSquad(at: Int) = settings.update { s -> s.copy(squads = s.squads.filterIndexed { i, _ -> i != at }) }
+    /** The squad into the backpack, leader first; those living out on the map stay there. False when nobody of it is at home. */
+    suspend fun takeSquad(at: Int): Boolean = lock.withLock {
+        val s = settings.now()
+        val out = s.residents.map { it.pet }.toSet()
+        val here = s.squads.getOrNull(at)?.pets.orEmpty().filter { it !in out && dao.pet(it)?.stage?.let { st -> st > 0 } == true }.take(3)
+        if (here.isEmpty()) return@withLock false
+        settings.update { it.copy(team = here) }; true
     }
 
     suspend fun buyLure(): Boolean = lock.withLock {
@@ -217,6 +251,8 @@ class AppContainer(context: Context) {
         walker.feedSteps(dayOf(System.currentTimeMillis()))
         true
     }
+
+    companion object { const val SQUADS = 8 }
 
     fun thisMonday() = weekStart(dayOf(System.currentTimeMillis()))
 

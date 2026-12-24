@@ -40,6 +40,8 @@ import app.roamling.ui.components.Meter
 import app.roamling.ui.components.Popup
 import app.roamling.ui.components.Section
 import app.roamling.ui.components.card
+import app.roamling.container
+import app.roamling.domain.Ground
 import app.roamling.ui.theme.C
 import app.roamling.ui.theme.T
 
@@ -132,8 +134,9 @@ private fun DistrictCard(dist: District, seal: String?, home: Boolean, here: Boo
         Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             dist.residents.forEach { sp ->
                 val met = sp.id in dist.met
-                Box(Modifier.size(52.dp).clip(RoundedCornerShape(8.dp)).background(C.card2).border(1.5.dp, if (met) C.ok else C.line, RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
-                    Mini(sp.id, 46.dp, dim = !met)
+                val s = if (dist.residents.size > 5) 45.dp else 52.dp
+                Box(Modifier.size(s).clip(RoundedCornerShape(8.dp)).background(C.card2).border(1.5.dp, if (met) C.ok else C.line, RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
+                    Mini(sp.id, s - 6.dp, dim = !met)
                     if (sp.wild != null) Ico("moon", 14.dp, Modifier.align(Alignment.TopEnd))
                 }
             }

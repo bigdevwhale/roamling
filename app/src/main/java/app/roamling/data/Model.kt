@@ -142,7 +142,10 @@ interface Dao0 {
     @Query("SELECT * FROM Patch") fun patches(): Flow<List<Patch>>
     @Query("SELECT * FROM Patch") suspend fun patchList(): List<Patch>
     @Query("SELECT COUNT(*) FROM Patch") fun patchCount(): Flow<Int>
+    @Query("SELECT COUNT(*) FROM Patch") suspend fun patchTotal(): Int
     @Query("SELECT * FROM Patch WHERE `key` = :key") suspend fun patch(key: Long): Patch?
+    /** Known patches walked again on [day]. */
+    @Query("SELECT COUNT(*) FROM Patch WHERE lastDay = :day AND days > 1") suspend fun again(day: Long): Int
     @Upsert suspend fun upsert(p: Patch)
     @Upsert suspend fun upsertPatches(p: List<Patch>)
 

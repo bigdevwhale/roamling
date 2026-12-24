@@ -136,6 +136,13 @@ data class Now(
     val stormAt: Long,
     val homeShare: Double,
     val totalKm: Double,
+    /** The walk under way: its metres and steps. */
+    val walkMeters: Double = 0.0,
+    val walkSteps: Int = 0,
+    /** Patches of the home district walked on many days, the seasons walked in so far, the days the patch underfoot was walked on. */
+    val dear: Int = 0,
+    val seasons: Int = 0,
+    val days: Int = 0,
 ) {
     val hour get() = hourOf(ms)
     val sunUp get() = ms in rise..set
@@ -143,6 +150,11 @@ data class Now(
     val season get() = Heavens.season(ms, lat)
     val month get() = java.time.Instant.ofEpochMilli(ms).atZone(zone).monthValue
     val sky get() = weather?.sky
+    /** Month and day as one number, turned half a year round in the south: 621 is the longest day everywhere. */
+    private val date: Int get() {
+        val d = java.time.Instant.ofEpochMilli(ms).atZone(zone).let { if (lat < 0) it.plusMonths(6) else it }
+        return d.monthValue * 100 + d.dayOfMonth
+    }
 
     fun holds(w: Wild): Boolean = when (w) {
         Wild.DAWN -> ms in rise - 30 * 60_000..rise + 45 * 60_000
@@ -167,6 +179,23 @@ data class Now(
         Wild.THAW -> season == 0 && temp in 0.5..6.0
         Wild.HALF_DISTRICT -> homeShare >= .5
         Wild.WORLD -> totalKm >= 100
+        Wild.SNOW -> sky == Sky.SNOW || sky == Sky.BLIZZARD
+        Wild.DEEP_FROST -> weather != null && temp <= -20
+        Wild.ANY_RAIN -> sky == Sky.RAIN
+        Wild.CLEAR_DAY -> sunUp && weather != null && weather.code <= 1 && weather.clouds < 25
+        Wild.MORNING -> hour in 7..9
+        Wild.NOON -> hour in 12..13
+        Wild.COLD_DUSK -> weather != null && ms in set..set + 70 * 60_000 && temp < 5
+        Wild.NIGHT_WATER -> !sunUp && taste == Taste.WATER
+        Wild.EQUINOX -> date in 319..322 || date in 921..924
+        Wild.SUMMER_SOLSTICE -> date in 619..622
+        Wild.WINTER_SOLSTICE -> date in 1220..1223
+        Wild.FIVE_KM -> walkMeters >= 5000
+        Wild.TEN_THOUSAND -> walkSteps >= 10_000
+        Wild.DAYS_3, Wild.DAYS_5, Wild.DAYS_7, Wild.DAYS_10, Wild.DAYS_14, Wild.DAYS_20,
+        Wild.DAYS_25, Wild.DAYS_30, Wild.DAYS_40, Wild.DAYS_50, Wild.DAYS_75, Wild.DAYS_100 -> days >= w.days
+        Wild.HOME_KEEPER -> dear >= Ground.KEEPER
+        Wild.FOUR_SEASONS -> seasons >= 4
     }
 
     /** The wild ones that may come now. */
@@ -205,7 +234,7 @@ enum class QuestKind(val ru: String, val en: String) {
     PATCHES("Открыть %d новых клочков", "Clear %d new patches"),
     KM("Пройти %d км", "Walk %d km"),
     RAIN("Прогулка в дождь или снег", "A walk in rain or snow"),
-    DAWN("Прогулка на рассвете или ночью", "A walk at sunrise or at night"),
+    DAWN("Прогулка ночью или на рассвете: с 22:00 до 7:00", "A walk at night or at dawn: between 22:00 and 7:00"),
     SCENTS("Дойти по нюху %d раз(а)", "Follow the scent %d time(s)"),
     DAYS("Гулять в %d разных дня", "Walk on %d different days"),
     WATER("%d м у воды", "%d m by the water"),
@@ -213,6 +242,15 @@ enum class QuestKind(val ru: String, val en: String) {
     MINUTES("Гулять %d минут", "Walk for %d minutes"),
     STEPS("%d шагов на прогулках", "%d steps on walks"),
     FAR("Одна прогулка на %d км", "One walk of %d km");
+
+    companion object {
+        /** A walk that touched the hours of [DAWN], whenever it began (#55): from ten in the evening to seven in the morning. */
+        fun nightly(start: Long, end: Long): Boolean {
+            val from = java.time.Instant.ofEpochMilli(start).atZone(zone)
+            val h = from.hour
+            return h >= 22 || h < 7 || end >= from.toLocalDate().atTime(22, 0).atZone(zone).toInstant().toEpochMilli()
+        }
+    }
 }
 
 data class Quest(val kind: QuestKind, val target: Int, val daily: Boolean) {
@@ -227,7 +265,7 @@ data class Quest(val kind: QuestKind, val target: Int, val daily: Boolean) {
 
     companion object {
         /** What cones a swap of a daily task costs (#8). */
-        const val SWAP = 15
+        const val SWAP = 5
 
         private fun dailyPool(day: Long): List<Quest> {
             val r = Rand(hash("daily$day"))
@@ -391,8 +429,8 @@ object Deeds {
         Ladder("km", "Километры", "Kilometres", listOf(1, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000), "boots"),
         Ladder("patches", "Новые клочки", "New patches", listOf(10, 50, 100, 250, 500, 1000, 2500, 5000), "map"),
         Ladder("hatched", "Вылупились", "Hatched", listOf(1, 3, 5, 10, 20, 40), "paw"),
-        Ladder("species", "Виды в бестиарии", "Species met", listOf(3, 5, 10, 20, 30, 40, 50), "book"),
-        Ladder("forms", "Взрослые формы", "Grown forms", listOf(1, 5, 10, 25, 50, 100), "leaf"),
+        Ladder("species", "Виды в бестиарии", "Species met", listOf(3, 5, 10, 20, 35, 50, 70, 100), "book"),
+        Ladder("forms", "Взрослые формы", "Grown forms", listOf(1, 5, 10, 25, 50, 100, 200), "leaf"),
         Ladder("stamps", "Марки погоды", "Weather stamps", listOf(3, 6, 9, 12), "cloud"),
         Ladder("scents", "По нюху", "Scents followed", listOf(1, 10, 30, 100, 300), "compass"),
         Ladder("wild", "Дикие попутчики", "Wild companions", listOf(1, 5, 10, 20, 30), "moon"),

@@ -49,11 +49,14 @@ class RenderScreens {
         rule.runOnUiThread { i = -2 }; shot("0-onboarding")
         runBlocking { DemoSeed.seedIfEmpty(rule.activity, c) }
         val lead = runBlocking { c.settings.now().team }
+        // the week's gift comes at once; told already, so its sheet doesn't cover the screens
+        runBlocking { c.walker.storyCheck(); val f = c.dao.findList().map { "f:${it.id}" }; c.settings.update { it.copy(told = it.told + f) } }
         val shots = listOf(
             "1-home" to (0 to null), "2-bestiary" to (2 to null), "3-journal" to (3 to null),
             "4-pet" to (0 to "pet:${lead[0]}"), "4b-teen" to (0 to "pet:${lead[1]}"), "5-species" to (2 to "species:rustle"),
             "6-team" to (0 to "team"), "7-scent" to (0 to "scent"), "8-quests" to (0 to "quests"), "9-shop" to (0 to "shop"),
             "10-settings" to (0 to "settings"), "11-walk" to (3 to "walk:"), "12-call" to (0 to "call"),
+            "13-weather" to (0 to "weather"), "14-forms" to (2 to "forms"), "15-mine" to (2 to "mine"), "16-look" to (0 to "look"), "17-legend" to (2 to "species:hedgewarden"),
         )
         for ((n, sh) in shots.withIndex()) {
             Start.tab = sh.second.first; Start.open = sh.second.second

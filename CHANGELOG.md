@@ -6,6 +6,35 @@ line "<!-- tg", then 2-4 short lines in Russian for users (what is new, what is 
 then close it like any HTML comment. The release notes carry it, and the chat bot posts those lines.
 -->
 
+## [1.8.0] - 2026-12-24
+
+### Added
+- **Home ground – 12 companions for those who walk one village or one district:** each comes to a patch you have walked on so many different days – from the third to the hundredth. No new streets needed; one newcomer a day. The bestiary has their own section and tells how long till the next.
+- **30 more companions – 112 in all:** five each for the green, the water and the hills; new weather, time-of-day and season ones, two for long walks and two legends – the Hedgewarden for 30 home patches, each walked on ten days, and the Yearstag for all four seasons.
+- **Marks on the map:** what each place feeds with – green, water, stone, height – so a form can be planned. The mountain button hides them.
+- **The colour of the fog:** grey, blue, lilac, mint, sunset, ink (Settings → Look).
+- **Squads:** save the companions you walk with under a name and take them all at once from the backpack.
+- **Forms in the bestiary:** a separate page of every grown form with filters – have, not yet, by taste.
+- **The walk on a real map:** a walk's page shows the route over streets; tap to open it full screen.
+- **More cones:** for days in a row, for long walks, for new and known patches and for a new district. The shop tells where cones come from.
+
+### Changed
+- **The moon** over the rest stop has tonight's real phase.
+- **Weather** is refreshed each time the app opens and every 15 minutes; its page says where the data comes from, how fresh it is and the exact conditions of each creature.
+- **The night quest** counts from 22:00 to 7:00, including walks that set out earlier and ended after ten.
+
+### Fixed
+- **Finishing a walk** no longer hangs: it used to wait for the map server and Health Connect.
+- **What a place feeds with** is learnt even when one of the OpenStreetMap servers is broken: the next one is asked, a server reachable from Russia now works on Android 13 and older too, and the questions are spaced out so the servers no longer turn the app away.
+- **The weak GPS note** no longer hides behind the card at the bottom of the map.
+
+<!-- tg
+42 новых попутчика, теперь их 112. Двенадцать живут в «Своей округе»: приходят туда, где вы гуляете снова и снова, новые улицы для них не нужны.
+На карте видно, чем кормит каждое место, а туману можно выбрать цвет.
+Отряды в рюкзаке, все взрослые формы в бестиарии с фильтрами, прогулка на настоящей карте и больше шишек.
+Прогулка теперь заканчивается сразу, а не через раз.
+-->
+
 ## [1.7.0] - 2026-12-18
 
 ### Added

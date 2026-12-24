@@ -77,19 +77,22 @@ object Story {
         return when (top.key) { "GREEN" -> Spirit.GREEN; "WATER" -> Spirit.WATER; "HEIGHT" -> Spirit.HEIGHT; else -> Spirit.STONE }
     }
 
-    /** Who lives in a district: four that hatch from its eggs, by its spirit, and one wild one of its weathers. Fixed per district. */
+    /** Who lives in a district: four (and a newcomer) that hatch from its eggs, by its spirit, and one wild one of its weathers. Fixed per district. */
     fun residents(sector: Long, spirit: Spirit): List<Species> {
         val r = Rand(hash("res$sector"))
-        val pool = when (spirit) {
+        val all = when (spirit) {
             Spirit.GREEN -> Catalog.of(Group.GREEN)
             Spirit.WATER -> Catalog.of(Group.WATER)
             Spirit.STONE -> Catalog.of(Group.STONE)
             Spirit.HEIGHT -> Catalog.of(Group.HEIGHT) + Catalog.of(Group.STONE).take(4)
             Spirit.CROSS -> Catalog.of(Group.GREEN) + Catalog.of(Group.WATER) + Catalog.of(Group.STONE)
         }
+        val (pool, new) = all.partition { Catalog.old(it) }
+        // one of the species that came later moved in beside the five, so nobody already met here stops counting
+        val newcomer = new.minByOrNull { hash(it.id + sector) }
         val eggs = pool.sortedBy { hash(it.id + sector) }.take(4)
-        val wild = (Catalog.of(Group.TIME) + Catalog.of(Group.WEATHER)).filter { it.wild != Wild.RAINBOW }
-        return eggs + wild[r.int(wild.size)]
+        val wild = (Catalog.of(Group.TIME) + Catalog.of(Group.WEATHER)).filter { it.wild != Wild.RAINBOW && Catalog.old(it) }
+        return eggs + wild[r.int(wild.size)] + listOfNotNull(newcomer)
     }
 
     /** The species met inside [sector]: hatched or joined there. */

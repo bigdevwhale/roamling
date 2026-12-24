@@ -93,8 +93,9 @@ fun TeamSheet(d: Data, nav: Nav) {
                 if (i > 0) Ghost(tr("Вожак", "Lead"), small = true) { c.write { toTeam(p.id, 0) } }
             }
         }
+        Squads(d)
         Section(tr("Карманы: яйца ${d.eggs.size}/${d.s.eggSlots}", "Pockets: eggs ${d.eggs.size}/${d.s.eggSlots}"))
-        if (d.eggs.isEmpty()) Text(tr("Яйца лежат в тумане – на клочках, где вы ещё не были.", "Eggs lie in the fog – in patches you haven't been to."), style = T.small)
+        if (d.eggs.isEmpty()) Text(tr("Яйца лежат в тумане – на клочках, где вы ещё не были. Изредка – и на знакомых: когда сменился сезон или место стало роднее.", "Eggs lie in the fog – in patches you haven't been to. Now and then in known ones too: when the season turns or the place grows dearer."), style = T.small)
         d.eggs.forEach { e -> PetRow(e, onClick = {}) }
         if (d.den.isNotEmpty()) {
             Section(tr("В логове", "In the den"))
@@ -105,6 +106,45 @@ fun TeamSheet(d: Data, nav: Nav) {
                     }
                 }
             }
+        }
+    }
+}
+
+/** Line-ups of the backpack under a name (#50): one for the river, one for the old streets, one for the dusk – and a tap to change. */
+@Composable
+private fun Squads(d: Data) {
+    val c = LocalContext.current.container
+    var edit by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(-1) }
+    val squads = d.s.squads
+    Section(tr("Отряды", "Squads"))
+    if (squads.isEmpty()) Text(tr("Запомните состав рюкзака и меняйте его одним касанием: один отряд для воды, другой для сумерек.",
+        "Remember the backpack's line-up and change it with a tap: one squad for the water, another for the dusk."), style = T.small)
+    squads.forEachIndexed { i, q ->
+        val on = q.pets == d.s.team
+        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).card(edge = if (on) C.acc else null).clickable { edit = i }.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(q.name, style = T.bodyB, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { q.pets.mapNotNull { d.byId[it] }.forEach { p -> PetArt(p, 38.dp) } }
+            }
+            if (on) Text(tr("в рюкзаке", "in the backpack"), style = T.tiny.copy(color = C.acc))
+            else Btn(tr("Взять", "Take"), small = true) { c.write { say(if (takeSquad(i)) tr("«${q.name}» в рюкзаке", "«${q.name}» is in the backpack") else tr("Все из этого отряда живут на карте", "Everyone in this squad lives on the map")) } }
+        }
+    }
+    if (squads.size < app.roamling.AppContainer.SQUADS && squads.none { it.pets == d.s.team } && d.team.isNotEmpty())
+        Ghost(tr("Запомнить нынешний состав", "Remember this line-up"), Modifier.fillMaxWidth().padding(top = 6.dp), small = true) {
+            val used = squads.map { it.name }.toSet()
+            val name = (1..99).map { tr("Отряд $it", "Squad $it") }.first { it !in used }
+            c.write { keepSquad(-1, name); say(tr("$name собран. Тапните по нему, чтобы назвать", "$name is ready. Tap it to name it")) }
+        }
+    squads.getOrNull(edit)?.let { q ->
+        var name by androidx.compose.runtime.saveable.rememberSaveable(edit) { androidx.compose.runtime.mutableStateOf(q.name) }
+        val at = edit
+        app.roamling.ui.components.Popup({ edit = -1 }) {
+            Text(tr("Отряд", "Squad"), style = T.h2)
+            app.roamling.ui.components.Field(name, { name = it.take(24) }, tr("Для воды, вечерний, городской…", "For the water, evening, town…"), Modifier.fillMaxWidth().padding(top = 10.dp))
+            Btn(tr("Сохранить", "Save"), Modifier.fillMaxWidth().padding(top = 12.dp)) { val n = name.trim().ifEmpty { q.name }; c.write { nameSquad(at, n) }; edit = -1 }
+            if (q.pets != d.s.team) Ghost(tr("Записать нынешний состав", "Put in the present line-up"), Modifier.fillMaxWidth().padding(top = 8.dp)) { c.write { keepSquad(at, q.name) }; edit = -1 }
+            Ghost(tr("Распустить", "Disband"), Modifier.fillMaxWidth().padding(top = 8.dp), color = C.bad) { c.write { dropSquad(at) }; edit = -1 }
         }
     }
 }
@@ -157,7 +197,7 @@ fun questProgress(d: Data, q: Quest): Float {
         QuestKind.PATCHES -> d.days.filter { it.day in range }.sumOf { it.patches }.toDouble()
         QuestKind.KM -> walks.sumOf { it.meters } / 1000
         QuestKind.RAIN -> if (walks.any { it.sky in setOf(Sky.RAIN.name, Sky.DRIZZLE.name, Sky.SNOW.name, Sky.BLIZZARD.name, Sky.STORM.name) }) 1.0 else 0.0
-        QuestKind.DAWN -> if (walks.any { hourOf(it.start) < 7 || hourOf(it.start) >= 22 }) 1.0 else 0.0
+        QuestKind.DAWN -> if (walks.any { QuestKind.nightly(it.start, it.end) }) 1.0 else 0.0
         QuestKind.SCENTS -> d.finds.count { it.ref.startsWith("scent:") && !it.ref.endsWith(":pack") && dayOf(it.at) in range }.toDouble()
         QuestKind.DAYS -> walks.map { dayOf(it.start) }.toSet().size.toDouble()
         QuestKind.WATER -> walks.sumOf { parseMap(it.tastes)[Taste.WATER.name] ?: 0.0 }
@@ -172,7 +212,7 @@ fun questProgress(d: Data, q: Quest): Float {
 fun questClaimed(d: Data, q: Quest) = d.entries.any { it.ref == "quest:${questRange(d, q).first}:${q.ref}" }
 
 /** Tasks done whose cones are still waiting to be taken, today's and this week's (#17). */
-fun questsReady(d: Data, weekly: Boolean? = null) = (if (weekly == true) emptyList() else d.dailyQuests).plus(if (weekly == false) emptyList() else Quest.weekly(d.monday))
+fun questsReady(d: Data, weekly: Boolean? = null) = (if (weekly == true) emptyList() else d.dailyQuests).plus(if (weekly == false) emptyList() else d.weeklyQuests)
     .count { questProgress(d, it) >= 1f && !questClaimed(d, it) }
 
 @Composable
@@ -186,7 +226,7 @@ fun QuestSheet(d: Data, nav: Nav) {
             else tr("Три задания на неделю: по 30 шишек и рывок роста вожаку. В понедельник появятся новые.", "Three tasks a week: 30 cones each and a growth boost for the leader. New ones on Monday."),
             style = T.small, modifier = Modifier.padding(top = 8.dp))
         Spacer(Modifier.height(8.dp))
-        val list = if (tab == 0) d.dailyQuests else Quest.weekly(d.monday)
+        val list = if (tab == 0) d.dailyQuests else d.weeklyQuests
         list.forEach { q ->
             val pr = questProgress(d, q)
             val claimed = questClaimed(d, q)
@@ -248,7 +288,8 @@ fun nextNews(d: Data): News? {
     }
     for (p in d.pets.sortedBy { it.born }) {
         val sp = Catalog[p.species]
-        if (p.stage == 0) { if ("e:${p.id}" !in d.s.told) return News("e:${p.id}", p, tr("Яйцо!", "An egg!"), tr("В тумане нашлось яйцо. Оно в кармане рюкзака – пройдите с ним ${fmt1(p.eggLeft / 1000)} км, и оно вылупится.", "An egg turned up in the fog. It's in a backpack pocket – carry it ${fmt1(p.eggLeft / 1000)} km and it will hatch.")); continue }
+        if (p.stage == 0) { 
+            if ("e:${p.id}" !in d.s.told) return News("e:${p.id}", p, tr("Яйцо!", "An egg!"), tr("В тумане нашлось яйцо. Оно в кармане рюкзака – пройдите с ним ${fmt1(p.eggLeft / 1000)} км, и оно вылупится.", "An egg turned up in the fog. It's in a backpack pocket – carry it ${fmt1(p.eggLeft / 1000)} km and it will hatch.")); continue }
         for (st in 1..p.stage) {
             if ("p:${p.id}:$st" in d.s.told) continue
             // a twin: say what it is good for (#7)

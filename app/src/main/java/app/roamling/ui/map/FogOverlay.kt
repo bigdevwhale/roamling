@@ -15,6 +15,7 @@ import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
 import android.view.MotionEvent
 import app.roamling.data.Shadow
+import app.roamling.domain.Taste
 import app.roamling.domain.FogStore
 import app.roamling.geo.Grid
 import org.osmdroid.util.GeoPoint
@@ -54,6 +55,12 @@ class Scene(
     val residents: List<Dweller> = emptyList(),
     /** How thick the fog is (#32), 1 thick. */
     val fog: Float = 1f,
+    /** Its colour (#55). */
+    val tint: app.roamling.domain.FogTint = app.roamling.domain.FogTint.GREY,
+    /** Marks of what the places taste of (#46), and how well each walked patch is known (see Ground). */
+    val marks: Boolean = false,
+    /** What each walked patch tasted of: the marks before the district's own data has come. */
+    val eaten: Map<Long, Taste> = emptyMap(),
 )
 
 /** A resident as the map draws it: its sprite, and whether this week's gift still waits. */
@@ -122,6 +129,7 @@ class FogOverlay(private val ctx: Context, private val fog: FogStore, private va
         turn = mv.mapOrientation
         drawFog(c, s, w, h)
         hits.clear()
+        if (s.marks) drawMarks(c, s, mx0, mx1, my0, my1)
         drawDistricts(c, s, mx0, mx1, my0, my1)
         val t = System.currentTimeMillis()
         drawTrail(c, s)
@@ -145,7 +153,7 @@ class FogOverlay(private val ctx: Context, private val fog: FogStore, private va
     private var padY = 0.0
 
     private fun drawFog(c: Canvas, s: Scene, w: Int, h: Int) {
-        val key = listOf(fog.version.value, s.dark, s.warm, w, h, padX > 0)
+        val key = listOf(fog.version.value, s.dark, s.warm, s.tint, w, h, padX > 0)
         val now = android.os.SystemClock.uptimeMillis()
         if (ax != lastAx) zoomedAt = now
         lastAx = ax
@@ -181,7 +189,7 @@ class FogOverlay(private val ctx: Context, private val fog: FogStore, private va
         // a soft mist: a pale wash with darker drifts, pinned to the world
         fill.maskFilter = null
         fill.shader = null
-        fill.color = when { s.warm && s.dark -> 0xF0332A22.toInt(); s.warm -> 0xE6F0DEC0.toInt(); s.dark -> 0xF0222A33.toInt(); else -> 0xEAD9DDD8.toInt() }
+        fill.color = when { s.tint != app.roamling.domain.FogTint.GREY -> (if (s.dark) s.tint.night else s.tint.day).toInt(); s.warm && s.dark -> 0xF0332A22.toInt(); s.warm -> 0xE6F0DEC0.toInt(); s.dark -> 0xF0222A33.toInt(); else -> 0xEAD9DDD8.toInt() }
         fc.drawRect(0f, 0f, fw.toFloat(), fh.toFloat(), fill)
         val n = 1 shl 16
         val px = ax / scale / n
@@ -218,6 +226,48 @@ class FogOverlay(private val ctx: Context, private val fog: FogStore, private va
             val strength = if (level == Grid.Z) 1.0 else min(1.0, 0.3 + sqrt(count.toDouble() / capacity) * 1.15)
             clearPaint.alpha = (strength * 255).toInt()
             fc.drawCircle((((x + 0.5) / n - mx0) * kx).toFloat(), (((y + 0.5) / n - my0) * ky).toFloat(), r, clearPaint)
+        }
+    }
+
+    private val markOf = HashMap<Long, Taste?>()
+    private var markShift = -1
+    private var markKinds = -1
+
+    /**
+     * What the places taste of (#46): a leaf, a drop, a cobble or a peak on each patch, as the map knows them – over the fog too,
+     * so one can choose where to go for height or water. From afar neighbouring patches share a mark, and the rarer taste
+     * wins it: a hill or a pond isn't lost among the houses. Close up, dots under the mark tell how well the patch is known.
+     */
+    private fun drawMarks(c: Canvas, s: Scene, mx0: Double, mx1: Double, my0: Double, my1: Double) {
+        val z = app.roamling.domain.Tastes.PATCH_Z
+        val patchPx = ax / (1 shl z)
+        var shift = 0
+        while (patchPx * (1 shl shift) < 54 * density) { shift++; if (shift > 3) return }
+        // what is remembered holds for one zoom and until another district is learnt
+        val learnt = app.roamling.domain.Tastes.learnt * 100_003 + s.eaten.size
+        if (shift != markShift || learnt != markKinds) { markOf.clear(); markShift = shift; markKinds = learnt }
+        val n = 1 shl (z - shift)
+        val side = 1 shl shift
+        val x0 = floor(mx0 * n).toInt(); val x1 = floor(mx1 * n).toInt()
+        val y0 = floor(my0 * n).toInt(); val y1 = floor(my1 * n).toInt()
+        if ((x1 - x0 + 1) * (y1 - y0 + 1) > 600) return
+        for (x in x0..x1) for (y in y0..y1) {
+            val key = Grid.key(x, y)
+            val taste = markOf.getOrPut(key) {
+                val score = IntArray(Taste.entries.size)
+                for (px in 0 until side) for (py in 0 until side) Grid.key((x shl shift) + px, (y shl shift) + py).let { p -> app.roamling.domain.Tastes.of(p) ?: s.eaten[p] }?.let {
+                    score[it.ordinal] += if (it == Taste.HEIGHT || it == Taste.WATER) 3 else 1
+                }
+                score.indices.maxBy { score[it] }.takeIf { score[it] * 3 >= side * side }?.let { Taste.entries[it] }
+            }
+            val cx = (ax * (x + .5) / n + bx).toFloat(); val cy = (ay * (y + .5) / n + by).toFloat()
+            upright(c, cx, cy) {
+                if (taste != null) bmp("ic_${taste.icon}")?.let { b ->
+                    fill.shader = null; fill.maskFilter = null
+                    fill.color = 0xB8FBF5E4.toInt(); c.drawCircle(cx, cy, 11 * density, fill)
+                    drawSprite(c, b, cx, cy + 8 * density, 16 * density, .95f)
+                }
+            }
         }
     }
 

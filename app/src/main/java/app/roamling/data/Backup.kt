@@ -82,7 +82,8 @@ object Backup {
         val s = Settings.of(o.getJSONObject("settings")).let { s ->
             // only what the file has: the backpack and the pockets point at its own companions
             val ids = pets.map { it.id }.toSet()
-            s.copy(onboarded = true, walking = false, walkId = 0, team = s.team.filter { it in ids }, eggs = s.eggs.filter { it in ids })
+            s.copy(onboarded = true, walking = false, walkId = 0, team = s.team.filter { it in ids }, eggs = s.eggs.filter { it in ids },
+                squads = s.squads.map { q -> q.copy(pets = q.pets.filter { it in ids }) }.filter { it.pets.isNotEmpty() })
         }
         return Parsed(s, pets, walks, route, days, finds, entries, patches, cells)
     }

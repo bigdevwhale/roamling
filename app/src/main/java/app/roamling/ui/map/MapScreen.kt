@@ -138,8 +138,14 @@ fun MapScreen(d: Data, nav: Nav, live: Live) {
         fun known() = around.mapNotNull { k -> app.roamling.domain.Story.spiritOf(k, d.patchKeys.filter { app.roamling.domain.Story.sectorOfPatch(it.first) == k }.map { it.second })?.let { k to it.ordinal } }.toMap()
         kinds = known()
         if (BuildConfig.DEMO) return@LaunchedEffect
-        for (k in around) if (k !in kinds) { app.roamling.domain.Tastes.ensure(app.roamling.domain.Tastes.patchIn(k)); kinds = known() }
+        // the kind may be guessed from the walked patches alone; the marks need the whole district
+        while (true) {
+            val k = around.firstOrNull { app.roamling.domain.Tastes.ofSector(it) == null } ?: break
+            kotlinx.coroutines.delay(app.roamling.domain.Tastes.rest + 100)
+            app.roamling.domain.Tastes.ensure(app.roamling.domain.Tastes.patchIn(k)); kinds = known()
+        }
     }
+    val eaten = remember(d.patchRows) { d.patchRows.mapNotNull { p -> app.roamling.domain.Taste.entries.firstOrNull { it.name == p.taste && it.ordinal < 4 }?.let { p.key to it } }.toMap() }
     val sc = d.s.scent.takeIf { it.day == d.today && !it.done }
     val now = System.currentTimeMillis()
     overlay.scene = Scene(
@@ -153,7 +159,7 @@ fun MapScreen(d: Data, nav: Nav, live: Live) {
         homeDistrict = d.home, hereDistrict = live.fix?.let { app.roamling.domain.Story.sectorOf(it.lat, it.lon) }, kinds = kinds,
         residents = d.s.residents.mapNotNull { r -> d.byId[r.pet]?.let { p ->
             Dweller(p.id, r.lat, r.lon, "pet_${p.species}_${Growth.frame(p)}", d.entries.none { it.ref == "visit:${p.id}:${d.monday}" } && now - r.at >= Growth.SETTLE_MS) } },
-        fog = d.s.fog,
+        fog = d.s.fog, tint = app.roamling.domain.FogTint.of(d.s.fogTint), marks = d.s.marks, eaten = eaten,
     )
     LaunchedEffect(Unit) { lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { while (true) { map.invalidate(); delay(50) } } }
     val fix = live.fix
@@ -175,13 +181,11 @@ fun MapScreen(d: Data, nav: Nav, live: Live) {
                 else { follow = true; if (map.zoomLevelDouble < 16.0) map.controller.setZoom(17.0); map.controller.animateTo(GeoPoint(at.first, at.second)) }
             }
             RoundBtn("compass") { follow = true; map.mapOrientation = 0f; fix?.let { map.controller.animateTo(GeoPoint(it.lat, it.lon)) } }
+            RoundBtn("peak", dim = !d.s.marks) {
+                val on = !d.s.marks
+                c.write { settings.update { it.copy(marks = on) }; say(if (on) tr("Метки мест показаны: зелень, вода, камень, высота", "Marks are on: green, water, stone, height") else tr("Метки мест спрятаны", "Marks are off")) }
+            }
             if (sc != null) RoundBtn("find_${sc.item}", pic = true) { follow = false; map.controller.animateTo(GeoPoint(sc.lat, sc.lon)) }
-        }
-        // a weak or wandering GPS is said plainly: nothing is counted until it sharpens (#2)
-        live.fix?.takeIf { it.time > 0 && it.accuracy > app.roamling.explore.Track.MAX_ACCURACY }?.let { f ->
-            Text(tr("Слабый GPS (±${f.accuracy.toInt()} м): туман и шаги не засчитываются, пока сигнал не станет точнее. Выйдите на открытое место.",
-                "Weak GPS (±${f.accuracy.toInt()} m): fog and steps don't count until it sharpens. Step into the open."),
-                style = T.small.copy(color = C.ink), modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp).navigationBarsPadding().card().padding(horizontal = 12.dp, vertical = 8.dp))
         }
         Column(Modifier.align(Alignment.TopStart).statusBarsPadding().padding(12.dp)) {
             live.fix?.takeIf { it.time > 0 || BuildConfig.DEMO }?.let { f ->
@@ -198,6 +202,12 @@ fun MapScreen(d: Data, nav: Nav, live: Live) {
             live.taste?.let { t -> TasteTag(t, Modifier) }
         }
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(12.dp)) {
+            // a weak or wandering GPS is said plainly: nothing is counted until it sharpens (#2)
+            live.fix?.takeIf { it.time > 0 && it.accuracy > app.roamling.explore.Track.MAX_ACCURACY }?.let { f ->
+                Text(tr("Слабый GPS (±${f.accuracy.toInt()} м): туман и шаги не засчитываются, пока сигнал не станет точнее. Выйдите на открытое место.",
+                    "Weak GPS (±${f.accuracy.toInt()} m): fog and steps don't count until it sharpens. Step into the open."),
+                    style = T.small.copy(color = C.ink), modifier = Modifier.padding(bottom = 8.dp).fillMaxWidth().card().padding(horizontal = 12.dp, vertical = 8.dp))
+            }
             if (d.s.walking) WalkPanel(d, live) else Row(Modifier.fillMaxWidth().card().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Ico("boots", 34.dp)
                 Text(tr("Нажмите «Гулять» – туман начнёт таять, а рюкзак – расти.", "Press «Walk» – the fog will lift and the backpack will grow."), style = T.small.copy(color = C.ink), modifier = Modifier.padding(start = 10.dp))
@@ -208,9 +218,9 @@ fun MapScreen(d: Data, nav: Nav, live: Live) {
 }
 
 @Composable
-private fun RoundBtn(icon: String, pic: Boolean = false, onClick: () -> Unit) {
+private fun RoundBtn(icon: String, pic: Boolean = false, dim: Boolean = false, onClick: () -> Unit) {
     Box(Modifier.padding(bottom = 8.dp).size(46.dp).clip(CircleShape).background(C.card).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
-        if (pic) Pic(icon, 30.dp) else Ico(icon, 30.dp)
+        if (pic) Pic(icon, 30.dp) else Ico(icon, 30.dp, dim = dim)
     }
 }
 
@@ -293,7 +303,10 @@ private fun WalkPanel(d: Data, live: Live) {
         if (both) Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) { Things { Modifier.weight(it) } }
         Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             if (!both) Things { Modifier.weight(it) }
-            Btn(tr("Закончить прогулку", "Finish the walk"), Modifier.weight(1.4f), small = true) { WalkService.stop(c.app) }
+            // the tap answers at once, even while the last steps are being asked for (#51)
+            var ending by remember { mutableStateOf(false) }
+            LaunchedEffect(ending) { if (ending) { delay(8000); ending = false } }
+            Btn(if (ending) tr("Заканчиваем…", "Finishing…") else tr("Закончить прогулку", "Finish the walk"), Modifier.weight(1.4f), small = true, enabled = !ending) { ending = true; WalkService.stop(c.app) }
         }
     }
 }
@@ -339,7 +352,7 @@ private fun PickCard(p: Pick, d: Data, live: Live, onClose: () -> Unit) {
                     else tr("Здесь спит ${sp.title.lowercase()}. Пройдено клочков ${(dist.share * 100).toInt()}% из 50%, обитателей встречено ${dist.metCount} из 3.",
                         "${sp.title} sleeps here. Patches walked ${(dist.share * 100).toInt()}% of 50%, dwellers met ${dist.metCount} of 3."), style = T.body, modifier = Modifier.padding(top = 6.dp))
                 if (known) Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    dist.residents.forEach { r -> app.roamling.ui.art.Mini(r.id, 48.dp, dim = r.id !in dist.met) }
+                    dist.residents.forEach { r -> app.roamling.ui.art.Mini(r.id, if (dist.residents.size > 5) 42.dp else 48.dp, dim = r.id !in dist.met) }
                 }
             }
             is Pick.OfResident -> {

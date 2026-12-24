@@ -29,7 +29,9 @@ class WalkService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val c = container
         if (intent?.action == ACTION_STOP) {
-            scope.launch { c.walker.stopWalk(); stopSelf() }
+            // the walk outlives the service: ended by the app itself, and the service goes at once (#51)
+            c.scope.launch { c.walker.stopWalk() }
+            stopSelf()
             return START_NOT_STICKY
         }
         if (!c.feed.permitted()) { stopSelf(); return START_NOT_STICKY }
@@ -39,6 +41,8 @@ class WalkService : Service() {
         } catch (_: Exception) { stopSelf(); return START_NOT_STICKY }
         if (!holding) {
             holding = true
+            // brought back by the system after the walk was over: nothing to hold the GPS for
+            scope.launch { if (!c.settings.now().walking) stopSelf() }
             c.feed.acquire(); c.pedometer.acquire()
             ticker = scope.launch { while (true) { delay(10_000); Notes.updateWalk(this@WalkService, c.walker.live.value) } }
             scope.launch { c.walker.events.collect { e -> Notes.onEvent(this@WalkService, e) } }

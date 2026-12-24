@@ -81,6 +81,7 @@ object Notes {
             is Event.ShadowNear -> post(ctx, 15, tr("Кто-то рядом", "Someone's near"), tr("Тень на карте в ${e.meters} м. Подойдите ближе.", "A shadow on the map ${e.meters} m away. Come closer."))
             is Event.CallDone -> post(ctx, 16, tr("Зов исполнен", "Wish come true"), e.call.title)
             Event.Rainbow -> post(ctx, 17, tr("Радуга!", "A rainbow!"), tr("У вас 40 минут, чтобы дойти до её конца.", "You have 40 minutes to reach its end."))
+            is Event.Cones -> {} // shown in the app, not worth a buzz
             Event.Gift -> post(ctx, 18, tr("Цель шагов!", "Step goal!"), tr("В кармане рюкзака подарок.", "There's a gift in the backpack pocket."))
             is Event.Chapter -> post(ctx, 20, tr("Район проснулся!", "A district woke up!"), tr("${e.spirit.title} вышел из тумана и поставил печать на Большую карту.", "${e.spirit.title} came out of the fog and sealed the Great Map."))
             Event.Finale -> post(ctx, 21, tr("Хранитель тумана", "The Keeper of the fog"), tr("Он вышел к вашему привалу.", "It has come out to your rest stop."))

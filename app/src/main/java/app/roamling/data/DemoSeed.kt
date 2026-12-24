@@ -118,7 +118,7 @@ object DemoSeed {
             // a twin of Nutty's, to show what twins are for (#7)
             pet("acorn", "Желудёк", "Nutlet", 2, -1, 9, mapOf(Taste.WATER to 1200.0, Taste.GREEN to 500.0)),
         )
-        den.forEach { dao.insert(it) }
+        val denIds = den.map { dao.insert(it) }
         val eggs = listOf(Pet(species = "beaver", name = "", stage = 0, eggLeft = 1300.0, eggTaste = "WATER", born = now - 86_400_000L),
             Pet(species = "cobble", name = "", stage = 0, eggLeft = 4200.0, eggTaste = "STONE", born = now - 3_600_000L)).map { dao.insert(it) }
         dao.grant(Entry("demo:start", now - 50 * 86_400_000L, 380))
@@ -136,7 +136,8 @@ object DemoSeed {
                 lures = 2, stones = 1, told = told, lastLat = here.first, lastLon = here.second, homeLat = here.first + .004, homeLon = here.second - .006,
                 scent = Scent(todayDay, sla, slo, "старое дерево «Липа у моста»|old tree «Lime by the bridge»", "acorn", false, 0, "tree"),
                 shadows = listOf(Shadow("drizzle", here.first + .0012, here.second + .0009, now + 20 * 60_000)),
-                seen = setOf("all"), seals = seals)
+                seen = setOf("all"), seals = seals,
+                squads = listOf(app.roamling.data.Squad(tr("Прогулочный", "Daily"), ids), app.roamling.data.Squad(tr("Для воды", "For the water"), denIds.slice(listOf(1, 4, 9)))))
         }
         c.fog.changed()
         c.walker.load()

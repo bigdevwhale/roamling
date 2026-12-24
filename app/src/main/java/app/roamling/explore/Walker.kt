@@ -27,6 +27,8 @@ import app.roamling.domain.FogStore
 import app.roamling.domain.Group
 import app.roamling.domain.Hook
 import app.roamling.domain.Spawn
+import app.roamling.domain.Cones
+import app.roamling.domain.Ground
 import app.roamling.domain.Growth
 import app.roamling.domain.Heavens
 import app.roamling.domain.Now
@@ -40,6 +42,8 @@ import app.roamling.domain.WeatherApi
 import app.roamling.domain.Wild
 import app.roamling.domain.dayOf
 import app.roamling.domain.hash
+import app.roamling.domain.tr
+import kotlinx.coroutines.withTimeoutOrNull
 import app.roamling.domain.Rand
 import app.roamling.geo.Grid
 import kotlinx.coroutines.CompletableDeferred
@@ -96,6 +100,8 @@ sealed interface Event {
     data class CallDone(val call: Call) : Event
     data object Rainbow : Event
     data object Gift : Event
+    /** Cones for the way itself (#52): [why] in words. */
+    data class Cones(val n: Int, val why: String) : Event
     data class Chapter(val sector: Long, val spirit: app.roamling.domain.Spirit) : Event
     data object Finale : Event
 }
@@ -198,9 +204,13 @@ class Walker(private val db: Db, private val settings: SettingsStore, val fog: F
         w
     }
 
-    /** The walk ends: its weather stamp is set; a walk of nothing is dropped. */
-    suspend fun stopWalk() = serial {
-        if (walk != null) syncWalkSteps()
+    /**
+     * The walk ends: its weather stamp is set; a walk of nothing is dropped. The last steps are asked of Health Connect
+     * first, outside the queue and for a few seconds at most: a store that doesn't answer must not keep the walk going (#51).
+     */
+    suspend fun stopWalk() { syncWalkSteps(); finish() }
+
+    private suspend fun finish() = serial {
         val w = walk ?: db.dao().walkList().firstOrNull { it.id == settings.now().walkId }
         if (w != null) {
             if (w.meters < 30 && w.patches == 0) db.dao().deleteWalk(w.id)
@@ -299,7 +309,8 @@ class Walker(private val db: Db, private val settings: SettingsStore, val fog: F
         // the companions
         val pace = Growth.pace(if (w.end > w.start + 60_000) w.meters / ((w.end - w.start) / 1000.0) else 1.2)
         if (moved > 0 || fresh > 0) feed(s, Growth.FRESH_PATCH * fresh, eaten, moved, pace, rainbowSky(f.time) ?: weather?.sky, if (familiar > 0) .05 * familiar else 0.0)
-        for (k in newPatches) maybeEgg(k, step.lat, step.lon, f.time)
+        for (k in newPatches) if (Math.floorMod(hash("egg$k"), 15) == 0) egg(k, step.lat, step.lon, f.time)
+        pay(day, w, fresh, newToday, f.time)
         if (fresh > 0 || familiar > 0 || newToday > 0) storyCheck(app.roamling.domain.Story.sectorOfPatch(patchHere))
 
         // the nose, the wild ones, the rainbow, the call
@@ -421,21 +432,51 @@ class Walker(private val db: Db, private val settings: SettingsStore, val fog: F
      * The walk's steps from Health Connect, when it is chosen: what a watch or a band counted between the walk's start
      * and now. The larger of it and the phone's own count stands, so nothing is counted twice.
      */
-    suspend fun syncWalkSteps() = serial {
-        val w = walk ?: return@serial
-        val read = walkSteps ?: return@serial
+    suspend fun syncWalkSteps() {
+        val read = walkSteps ?: return
+        val w = walk ?: return
         val now = System.currentTimeMillis()
         stepsSyncedAt = now
-        val n = read(w.start, now) ?: return@serial
-        walkStepsTo(min(n, 70_000L).toInt(), now)
+        // read with the queue free: fixes, the pedometer and «Finish» go on meanwhile
+        val n = withTimeoutOrNull(STEPS_MS) { read(w.start, now) } ?: return
+        serial { if (walk?.id == w.id) walkStepsTo(min(n, 70_000L).toInt(), now) }
     }
 
 
     // ------------------------------------------------------------------ eggs, the nose, the wild
 
-    /** About one new patch in fifteen hides an egg, of the patch's kind. */
-    private suspend fun maybeEgg(patch: Long, lat: Double, lon: Double, at: Long) {
-        if (Math.floorMod(hash("egg$patch"), 15) != 0) return
+    /** Cones for the way itself (#52): days in a row, long walks, new patches, the round of the known ones. */
+    private suspend fun pay(day: Long, w: Walk, fresh: Int, again: Int, at: Long) {
+        val dao = db.dao()
+        suspend fun give(ref: String, n: Int, why: String) { if (dao.grant(Entry(ref, at, n)) != -1L) _events.tryEmit(Event.Cones(n, why)) }
+        if ((dao.day(day)?.meters ?: 0.0) >= Cones.STREAK_M && streakPaid != day) {
+            streakPaid = day
+            val n = Cones.streak(day, dao.dayList().associate { it.day to it.meters })
+            give("streak:$day", n.coerceAtMost(Cones.STREAK_MAX), if (n == 1) tr("за прогулку сегодня", "for today's walk") else tr("дней подряд с прогулкой: $n", "days in a row: $n"))
+        }
+        for ((km, n) in Cones.LONG) if (w.meters >= km * 1000) give("long:${w.id}:$km", n, tr("за $km км одной прогулкой", "for $km km in one walk"))
+        if (fresh > 0) {
+            val total = dao.patchTotal()
+            // the counter begins where it stands: what was cleared before 1.8 isn't paid at once
+            if (total / Cones.PATCHES > (total - fresh) / Cones.PATCHES) give("patches:${total / Cones.PATCHES}", 1, tr("за новые клочки", "for new patches"))
+        }
+        if (again > 0) {
+            val n = dao.again(day)
+            if (n / Cones.ROUND > (n - again) / Cones.ROUND) give("round:$day:${n / Cones.ROUND}", 1, tr("за обход знакомых мест", "for the round of known places"))
+        }
+    }
+
+    private var streakPaid = -1L
+
+    private suspend fun layEgg(sp: app.roamling.domain.Species, taste: Taste, lat: Double, lon: Double, at: Long) {
+        val egg = Pet(species = sp.id, name = names(sp.id), stage = 0, eggLeft = Growth.eggMeters(sp.id), eggTaste = taste.name, lat = lat, lon = lon, born = at)
+        val id = db.dao().insert(egg)
+        settings.update { it.copy(eggs = it.eggs + id) }
+        _events.tryEmit(Event.Egg(egg.copy(id = id)))
+    }
+
+    /** An egg of the patch's kind. A new patch in fifteen hides one. */
+    private suspend fun egg(patch: Long, lat: Double, lon: Double, at: Long) {
         val s = settings.now()
         if (s.eggs.size >= s.eggSlots) return
         val taste = Tastes.of(patch)
@@ -448,18 +489,29 @@ class Walker(private val db: Db, private val settings: SettingsStore, val fog: F
         val roll = r.next()
         val pool = when { roll < .1f -> app.roamling.domain.Catalog.starters; roll < .75f && dwellers.isNotEmpty() -> dwellers; else -> app.roamling.domain.Catalog.of(group) }
         val sp = pool[r.int(pool.size)]
-        val egg = Pet(species = sp.id, name = names(sp.id), stage = 0, eggLeft = Growth.eggMeters(sp.id), eggTaste = (taste ?: Taste.GREEN).name, lat = lat, lon = lon, born = at)
-        val id = db.dao().insert(egg)
-        settings.update { it.copy(eggs = it.eggs + id) }
-        _events.tryEmit(Event.Egg(egg.copy(id = id)))
+        layEgg(sp, taste ?: Taste.GREEN, lat, lon, at)
     }
 
-    /** The day's scent, set at the first fix of a walk. */
+    @Volatile private var sniffing = false
+
+    /**
+     * The day's scent, set at the first fix of a walk. OpenStreetMap is asked with the queue free: on a bad connection its
+     * servers answer in minutes, and the fixes and «Finish the walk» used to wait for them (#51).
+     */
     private suspend fun daily(lat: Double, lon: Double) {
+        if (sniffing || !scentDue(settings.now())) return
+        sniffing = true
+        scope.launch {
+            try { val places = Places.near(lat, lon); serial { lay(lat, lon, places) } } finally { sniffing = false }
+        }
+    }
+
+    private suspend fun scentDue(s: Settings) = s.scent.day != dayOf(System.currentTimeMillis()) || (s.scent.done && s.scent.n < scentsPerDay(s))
+
+    private suspend fun lay(lat: Double, lon: Double, places: List<app.roamling.domain.Place>?) {
         val s = settings.now()
+        if (!scentDue(s)) return
         val today = dayOf(System.currentTimeMillis())
-        if (s.scent.day == today && (!s.scent.done || s.scent.n >= scentsPerDay(s))) return
-        val places = Places.near(lat, lon)
         val pick = Places.pick(lat, lon, places, hash("scent$today${s.scent.n}")) { la, lo -> fog.exploredAround(la, lo, 40.0) > 0 }
         val n = if (s.scent.day == today) s.scent.n else 0
         settings.update { it.copy(scent = Scent(today, pick.lat, pick.lon, "${pick.ru}|${pick.en}", pick.item, false, n, pick.kind)) }
@@ -533,6 +585,9 @@ class Walker(private val db: Db, private val settings: SettingsStore, val fog: F
         // a new one shows up, now and then
         if (live.isNotEmpty() || at - lastWild < 90_000) return
         lastWild = at
+        // the home ground first: whoever waits for a place walked on so many days comes for sure
+        val here = dao.patch(Tastes.patchOf(lat, lon))?.days ?: 0
+        Ground.comes(here, dao.petList().map { it.species }.toSet(), s.met.filter { it.startsWith("$day:") }.map { it.substringAfter(':') })?.let { if (spawn(it.id, lat, lon, at, false)) return }
         val now = nowAt(at, lat, taste, rise, set)
         val cands = now.wilds().filter { it.group != Group.LEGEND && "$day:${it.id}" !in s.met }
         if (cands.isEmpty()) return
@@ -619,7 +674,8 @@ class Walker(private val db: Db, private val settings: SettingsStore, val fog: F
         val s = settings.now()
         val home = if (s.homeLat != 0.0) Grid.sector(Grid.cell(s.homeLat, s.homeLon)) else fog.sectors().let { (k, c) -> if (k.isEmpty()) 0L else k[c.indices.maxBy { c[it] }] }
         val km = db.dao().walkList().sumOf { it.meters } / 1000
-        return Now(at, WeatherApi.last(), rise, set, taste, lat, s.rainbowUntil > at, s.stormAt, if (home == 0L) 0.0 else fog.sectorShare(home), km)
+        return Now(at, WeatherApi.last(), rise, set, taste, lat, s.rainbowUntil > at, s.stormAt, if (home == 0L) 0.0 else fog.sectorShare(home), km,
+            walk?.meters ?: 0.0, walk?.steps ?: 0)
     }
 
     // ------------------------------------------------------------------ the story
@@ -659,6 +715,18 @@ class Walker(private val db: Db, private val settings: SettingsStore, val fog: F
                 dao.grant(Entry("seal:$sector", now, 50))
                 _events.tryEmit(Event.Chapter(sector, d.spirit))
             }
+        }
+        // a district you haven't been to (#52)
+        if (sector != null && patches.count { app.roamling.domain.Story.sectorOfPatch(it.key) == sector } in Cones.DISTRICT_AT..Cones.DISTRICT_AT + 10 &&
+            dao.grant(Entry("district:$sector", now, Cones.DISTRICT)) != -1L) _events.tryEmit(Event.Cones(Cones.DISTRICT, tr("за новый район", "for a new district")))
+        // the legends that come for how you walk
+        val dear = Ground.dear(app.roamling.domain.Story.home(s.homeLat, s.homeLon, patches.map { it.key }), patches)
+        val seasons = dao.walkList().map { Heavens.season(it.start, s.lastLat) }.toSet().size
+        for ((id, due) in listOf("hedgewarden" to (dear >= Ground.KEEPER), "yearstag" to (seasons >= 4))) if (due && pets.none { it.species == id }) {
+            val p = Pet(species = id, name = names(id), stage = 1, lat = s.lastLat, lon = s.lastLon, born = now)
+            val pid = dao.insert(p)
+            settings.update { if (it.team.size < 3) it.copy(team = it.team + pid) else it }
+            _events.tryEmit(Event.Joined(p.copy(id = pid)))
         }
         // the globe egg, for the long road
         val km = dao.walkList().sumOf { it.meters } / 1000
@@ -734,6 +802,8 @@ class Walker(private val db: Db, private val settings: SettingsStore, val fog: F
         const val MAX_SPEED = 8.5
         const val FILL_STEP = 8.0
         const val REACH_M = 35.0
+        /** How long Health Connect may think about a walk's steps. */
+        const val STEPS_MS = 4_000L
 
         /** A name for a newcomer, from its species' list. */
         fun names(species: String): String {

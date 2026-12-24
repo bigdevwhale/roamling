@@ -232,9 +232,17 @@ private fun firstSteps(d: Data): String? = when {
     else -> null
 }
 
+/** Walks go on, but there's nothing new to clear around: a village, or a district learnt by heart. */
+private fun stuck(d: Data): Boolean {
+    val late = d.walks.filter { app.roamling.domain.dayOf(it.start) > d.today - 14 }
+    return app.roamling.domain.Ground.next(d.met) != null && d.patches >= 20 && late.size >= 4 && late.sumOf { it.patches } <= 3
+}
+
 /** A word from the leader about the story: the district's spirit, its dwellers, the letters, the Keeper. */
 private fun storyLine(d: Data): String? {
     firstSteps(d)?.let { return it }
+    if (stuck(d) && (System.currentTimeMillis() / 60_000 / 7 % 2).toInt() == 0)
+        return tr("Мы тут всё обошли! Но на хоженые места приходят свои – загляни в бестиарий, в «Свою округу».", "We've been everywhere here! But well-walked places have their own visitors – see «Home ground» in the bestiary.")
     if (d.s.finale > 0) return tr("Хранитель говорит: туман сегодня тёплый.", "The Keeper says the fog is warm today.")
     if (d.letters >= 3 && (System.currentTimeMillis() / 60_000 / 7 % 5).toInt() == 4) return tr("Там, в тумане, кто-то есть. Большой. Он не уходит.", "There's someone out in the fog. Someone big. It doesn't go away.")
     val k = d.home ?: return tr("Где-то в тумане спит Дух нашего района. Пойдём его искать?", "Somewhere in the fog our district's spirit is sleeping. Shall we look for it?")
@@ -249,7 +257,7 @@ private fun storyLine(d: Data): String? {
     return when ((System.currentTimeMillis() / 60_000 / 7 % 4).toInt()) {
         0 -> if (pct < 10) tr("Слышишь? В тумане спит ${dist.spirit.title.lowercase()}. Туман над районом совсем густой.", "Listen – ${dist.spirit.en} is asleep in the fog. It's thick over the district.")
             else tr("Мы прошли $pct% района из ${(dist.needShare * 100).toInt()}%. Ещё немного – и ${dist.spirit.title.lowercase()} проснётся.", "We've walked $pct% of the district. A bit more and ${dist.spirit.en} will wake.")
-        1 -> if (left > 0) tr("В нашем районе живут ещё обитатели. Встретить бы хоть $left…", "More dwellers live in our district. If only we met $left more…")
+        1 -> if (left > 0) tr("В районе есть с кем познакомиться. До Духа места осталось встретить: $left", "There are dwellers to meet in our district. $left more, and its spirit may wake.")
             else tr("Обитателей мы встретили. Осталось пройти район.", "We've met the dwellers. Now to walk the district.")
         2 -> if (d.letters > 0) tr("Писем уже ${d.letters} из 12. Кто же их пишет?", "${d.letters} letters of 12 so far. Who writes them?") else null
         else -> tr("Картографы ждут: на Большой карте наш район ещё белый.", "The Cartographers are waiting: our district is still white on the Great Map.")
@@ -355,6 +363,7 @@ fun Sky(w: Weather?, night: Float, now: Long, modifier: Modifier) {
     val clouds = (0..5).map { Art.get(ctx, "cloud_$it") }
     val grey = when (w?.sky) { Sky.RAIN, Sky.DRIZZLE, Sky.STORM, Sky.FOG, Sky.SNOW, Sky.BLIZZARD -> .7f; Sky.CLOUDS -> .35f; else -> 0f }
     val moonPhase = Heavens.moon(now)
+    val south = app.roamling.domain.WeatherApi.south
     Canvas(modifier) {
         val day = listOf(Color(0xFF8CC8EE), Color(0xFFCFE9F5))
         val dusk = listOf(Color(0xFF6B6BA8), Color(0xFFF2A97E))
@@ -371,10 +380,9 @@ fun Sky(w: Weather?, night: Float, now: Long, modifier: Modifier) {
             repeat(60) { drawCircle(Color.White.copy(alpha = (.4f + r.next() * .6f) * night), 1.2f + r.next() * 1.5f, Offset(r.next() * size.width, r.next() * size.height * .45f)) }
             // the moon in its real phase
             val c = Offset(size.width * .78f, size.height * .12f); val rad = size.width * .06f
-            drawCircle(Color(0xFFF6EFD2), rad, c)
-            val lit = moonPhase
-            val shift = ((lit - .5) * 4).toFloat().coerceIn(-2f, 2f)
-            if (kotlin.math.abs(lit - .5) > .04) drawCircle(topC, rad * 1.02f, Offset(c.x + rad * shift, c.y))
+            // the dark side is faintly there, the lit one is cut by its real edge (#54)
+            drawCircle(Color(0xFFF6EFD2).copy(alpha = .13f), rad, c)
+            drawPath(moonShape(moonPhase, rad, c, south), Color(0xFFF6EFD2))
         } else if (night < .5f && grey < .6f) {
             drawCircle(Color(0xFFFFE9A8).copy(alpha = .5f), size.width * .1f, Offset(size.width * .2f, size.height * .12f))
             drawCircle(Color(0xFFFFE18A), size.width * .065f, Offset(size.width * .2f, size.height * .12f))
@@ -388,6 +396,23 @@ fun Sky(w: Weather?, night: Float, now: Long, modifier: Modifier) {
             drawImage(img, IntOffset.Zero, IntSize(img.width, img.height), IntOffset(x.roundToInt(), y.roundToInt()), IntSize(cw.roundToInt(), ch.roundToInt()),
                 alpha = if (night > .5f) .45f else .9f, colorFilter = if (grey > .3f) androidx.compose.ui.graphics.ColorFilter.tint(Color(0xFF8E959E), androidx.compose.ui.graphics.BlendMode.Modulate) else null)
         }
+    }
+}
+
+/**
+ * The lit part of the moon at [phase] (0 new, .5 full): half the disc's rim and the terminator, an ellipse as wide as the phase
+ * makes it. Growing it is lit from the right, waning from the left; in the south the other way round.
+ */
+internal fun moonShape(phase: Double, r: Float, c: Offset, south: Boolean = false): androidx.compose.ui.graphics.Path {
+    val waxing = phase < .5
+    val side = if (waxing != south) 1f else -1f
+    // cos: 1 at new, 0 at the quarters, −1 at full
+    val k = kotlin.math.cos(2 * PI * phase).toFloat()
+    return androidx.compose.ui.graphics.Path().apply {
+        val n = 40
+        for (i in 0..n) { val a = -PI / 2 + PI * i / n; val x = c.x + side * r * kotlin.math.cos(a).toFloat(); val y = c.y + r * sin(a).toFloat(); if (i == 0) moveTo(x, y) else lineTo(x, y) }
+        for (i in n downTo 0) { val a = -PI / 2 + PI * i / n; lineTo(c.x + side * k * r * kotlin.math.cos(a).toFloat(), c.y + r * sin(a).toFloat()) }
+        close()
     }
 }
 

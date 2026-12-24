@@ -61,11 +61,15 @@ import app.roamling.ui.art.Ico
 import app.roamling.ui.theme.C
 import app.roamling.ui.theme.Pixel
 import app.roamling.ui.theme.T
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 
 /** Where a demo/screenshot launch opens (set from the intent in demo builds only). */
-object Start { var tab = 0; var open: String? = null; var goChronicle: (() -> Unit)? = null }
+object Start { var tab = 0
+    /** The inner tab the opened screen starts on. */
+    var sub = 0
+    var open: String? = null; var goChronicle: (() -> Unit)? = null }
 
 sealed class Screen {
     data class PetInfo(val id: Long) : Screen()
@@ -122,6 +126,7 @@ class Data(val s: Settings, val pets: List<Pet>, val walks: List<Walk>, val days
     val call: Call = Call.of(today, WeatherApi.last())
     /** Today's three tasks, with the swaps made (#8). */
     val dailyQuests: List<app.roamling.domain.Quest> by lazy { app.roamling.domain.Quest.daily(today, app.roamling.domain.Quest.swapsOf(today, entries.map { it.ref })) }
+    val weeklyQuests: List<app.roamling.domain.Quest> by lazy { app.roamling.domain.Quest.weekly(monday) }
     val callDone = entries.any { it.ref == "call:$today" }
     val km = walks.sumOf { it.meters } / 1000
     val monday = weekStart(today)
@@ -140,14 +145,15 @@ fun Root(s: Settings) {
     val r = rows ?: return
     val data = remember(s, r, patchRows) { Data(s, r.pets, r.walks, r.days, r.finds, r.entries, patchRows) }
     val live by c.walker.live.collectAsState()
-    val nav = remember { Nav().apply { tab = Start.tab } }
+    val nav = remember { Nav().apply { tab = Start.tab; Start.sub = when (Start.open) { "forms", "look" -> 1; "mine" -> 2; else -> 0 } } }
     Start.goChronicle = { nav.tab = 3 }
     var note by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { c.news.collect { note = it; delay(2600); note = null } }
     LaunchedEffect(Unit) {
         when (val o = Start.open) {
             null -> {}
-            "shop" -> nav.push(Screen.Shop); "settings" -> nav.push(Screen.Settings)
+            "shop" -> nav.push(Screen.Shop); "settings", "look" -> nav.push(Screen.Settings)
+            "forms", "mine" -> nav.tab = 2
             "team", "scent", "quests", "call", "weather" -> nav.sheet = o
             else -> when {
                 o.startsWith("pet:") -> nav.push(Screen.PetInfo(o.drop(4).toLongOrNull() ?: data.leader?.id ?: 0))
@@ -160,6 +166,18 @@ fun Root(s: Settings) {
     }
     // the steps of the day become growth whenever the app is looked at
     LaunchedEffect(Unit) { c.walker.storyCheck(); c.syncHealth(); c.walker.feedSteps(data.today); val f = c.walker.live.value.fix; if (f != null && f.time > 0) c.walker.weather(f.lat, f.lon) else if (s.lastLat != 0.0) c.walker.weather(s.lastLat, s.lastLon) }
+
+    // the weather is asked for again on every return to the app and every quarter of an hour in it (#54): it used to stay as it was at the launch
+    val life = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(life) {
+        life.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+            while (true) {
+                val at = c.walker.live.value.fix?.takeIf { it.time > 0 }?.let { it.lat to it.lon } ?: c.settings.now().let { it.lastLat to it.lastLon }
+                if (at.first != 0.0 && !app.roamling.BuildConfig.DEMO) c.walker.weather(at.first, at.second)
+                delay(15 * 60_000L)
+            }
+        }
+    }
 
     Box(Modifier.fillMaxSize().background(C.bg)) {
         Column(Modifier.fillMaxSize()) {

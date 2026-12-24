@@ -16,7 +16,7 @@ Your town lies almost all under fog – the Veil, where streets nobody walks go 
 
 ## What's inside
 
-- **70 species and nearly 200 grown forms.** Three starters, woodland, water, town, hill, night, weather and season creatures, and two legends. Unknown ones show only as silhouettes.
+- **112 species and more than 280 grown forms.** Three starters, woodland, water, town, hill, night, weather, time-of-day and season creatures, and four legends. Unknown ones show only as silhouettes.
 - **Fog over a real map.** The town is cut into patches of about 100 m. A new patch feeds the companions five times more than ordinary steps.
 - **The taste of places.** OpenStreetMap tells parks, water, old streets and hills apart. Whatever leads in a teen's diet decides its grown form.
 - **Real weather.** Rain, fog, blizzard, heat, storm, rainbow – each has its own wild companions, and the sky over the rest stop is the one outside. Every walk gets a stamp of its weather.

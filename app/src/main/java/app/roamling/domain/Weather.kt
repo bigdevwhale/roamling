@@ -76,6 +76,8 @@ object WeatherApi {
     @Volatile private var cachedAt = Pair(0.0, 0.0)
 
     fun last(): Weather? = cached
+    /** Where it was asked for: south of the equator the moon is lit from the other side. */
+    val south get() = cachedAt.first < 0
 
     /** The weather at a point, cached for 15 minutes and 3 km; null without the network. */
     suspend fun at(lat: Double, lon: Double, force: Boolean = false): Weather? = withContext(Dispatchers.IO) {

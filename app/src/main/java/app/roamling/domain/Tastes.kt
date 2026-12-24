@@ -4,7 +4,6 @@ import android.content.Context
 import app.roamling.geo.Grid
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
@@ -21,11 +20,24 @@ import java.util.Locale
 object Tastes {
     const val PATCH_Z = 18
     private const val SIDE = 1 shl (PATCH_Z - Grid.SECTOR_Z) // patches per district side: 16
-    private val ENDPOINTS = listOf("https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter", "https://maps.mail.ru/osm/tools/overpass/api/interpreter")
+    private val ENDPOINTS = listOf("https://overpass-api.de/api/interpreter", "https://maps.mail.ru/osm/tools/overpass/api/interpreter", "https://overpass.private.coffee/api/interpreter")
+    /** The server that answered last is asked first: elsewhere another one may be the quick one. */
+    @Volatile private var first = 0
     private val mem = HashMap<Long, ByteArray>()
-    private val asking = HashSet<Long>()
-    private val lock = Mutex()
+    /** The servers are free and shared: one question at a time, a breath between them, a longer one after a refusal. */
+    private val turn = Mutex()
+    @Volatile private var restUntil = 0L
+    private const val BREATH = 2_000L
+    private const val REST = 300_000L
+    private var refused = 0
+    /** 15 s after the first refusal, twice as long after each next one, five minutes at most. */
+    fun pause(refused: Int): Long = (15_000L shl refused.coerceIn(0, 5)).coerceAtMost(REST)
+    /** How long to wait before the next question, ms. */
+    val rest: Long get() = (restUntil - System.currentTimeMillis()).coerceIn(0, REST)
     lateinit var dir: File
+    /** Grows with every district learnt, so what was drawn from the old answer is drawn anew. */
+    @Volatile var learnt = 0
+        private set
 
     fun init(ctx: Context) { dir = File(ctx.filesDir, "tastes").apply { mkdirs() } }
 
@@ -59,16 +71,18 @@ object Tastes {
     /** Asks OpenStreetMap for the district of [patch] unless it is known. */
     suspend fun ensure(patch: Long) {
         val sector = sectorOf(patch)
-        lock.withLock { if (known(patch) || !asking.add(sector)) return }
+        if (known(patch) || rest > 0 || !turn.tryLock()) return
         try {
-            val bytes = fetch(sector) ?: return
+            val bytes = fetch(sector)
+            restUntil = System.currentTimeMillis() + if (bytes == null) pause(refused++) else { refused = 0; BREATH }
+            if (bytes == null) return
             File(dir, "$sector.t").writeBytes(bytes)
-            synchronized(this) { mem[sector] = bytes }
-        } finally { lock.withLock { asking.remove(sector) } }
+            synchronized(this) { mem[sector] = bytes; learnt++ }
+        } finally { turn.unlock() }
     }
 
     /** For the demo and tests: a district's tastes set directly. */
-    fun put(sector: Long, bytes: ByteArray) { synchronized(this) { mem[sector] = bytes } }
+    fun put(sector: Long, bytes: ByteArray) { synchronized(this) { mem[sector] = bytes; learnt++ } }
 
     private class Shape(val kind: Int, val pts: List<Pair<Double, Double>>, val area: Boolean) {
         val s = pts.minOf { it.first }; val n = pts.maxOf { it.first }; val w = pts.minOf { it.second }; val e = pts.maxOf { it.second }
@@ -80,7 +94,7 @@ object Tastes {
         val north = Grid.lat(y.toDouble() / n); val south = Grid.lat((y + 1.0) / n)
         val west = Grid.lon(x.toDouble() / n); val east = Grid.lon((x + 1.0) / n)
         val bb = String.format(Locale.US, "%.5f,%.5f,%.5f,%.5f", south, west, north, east)
-        val q = "[out:json][timeout:40];(" +
+        val q = "[out:json][timeout:20];(" +
             "way[leisure~\"^(park|garden|nature_reserve|playground|dog_park)$\"]($bb);rel[leisure~\"^(park|garden|nature_reserve)$\"]($bb);" +
             "way[landuse~\"^(forest|grass|meadow|recreation_ground|village_green|allotments|orchard|cemetery)$\"]($bb);rel[landuse~\"^(forest|meadow)$\"]($bb);" +
             "way[natural~\"^(wood|scrub|grassland|heath)$\"]($bb);rel[natural=wood]($bb);" +
@@ -88,18 +102,33 @@ object Tastes {
             "way[highway=steps]($bb);way[bridge=yes][highway]($bb);node[natural=peak]($bb);node[tourism=viewpoint]($bb);" +
             ");out geom;way[building]($bb);out center;"
         val body = "data=" + URLEncoder.encode(q, "UTF-8")
-        val text = ENDPOINTS.firstNotNullOfOrNull { url ->
+        ENDPOINTS.indices.map { (it + first) % ENDPOINTS.size }.firstNotNullOfOrNull { i ->
+            val url = ENDPOINTS[i]
             runCatching {
-                val c = URL(url).openConnection() as HttpURLConnection
-                c.connectTimeout = 15_000; c.readTimeout = 60_000; c.requestMethod = "POST"; c.doOutput = true
-                c.setRequestProperty("User-Agent", "Roamling (app.roamling; github.com/bigdevwhale/roamling)")
-                c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
-                c.outputStream.use { it.write(body.toByteArray()) }
+                // a crowded server refuses at once and often answers a moment later
+                var tries = 0
+                var c: HttpURLConnection
+                while (true) {
+                    c = URL(url).openConnection() as HttpURLConnection
+                    c.connectTimeout = 15_000; c.readTimeout = 25_000; c.requestMethod = "POST"; c.doOutput = true
+                    c.setRequestProperty("User-Agent", "Roamling (app.roamling; github.com/bigdevwhale/roamling)")
+                    c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+                    c.outputStream.use { it.write(body.toByteArray()) }
+                    if (c.responseCode !in 502..504 || ++tries > 2) break
+                    kotlinx.coroutines.delay(3_000)
+                }
                 if (c.responseCode != 200) error("HTTP ${c.responseCode}")
-                c.inputStream.bufferedReader().use { it.readText() }
-            }.getOrNull()
-        } ?: return@withContext null
-        runCatching { classify(sector, JSONObject(text)) }.getOrNull()
+                classify(sector, answer(c.inputStream.bufferedReader().use { it.readText() })).also { first = i }
+            }.onFailure { if (it is java.net.SocketTimeoutException) first = (i + 1) % ENDPOINTS.size }.onFailure { android.util.Log.w("Tastes", "${URL(url).host}: ${it.javaClass.simpleName} ${it.message?.take(80)}") }.getOrNull()
+        }
+    }
+
+    /** A broken server answers 200 too – with a page or a "remark" instead of the places; that is no answer, and the next one is asked. */
+    fun answer(text: String): JSONObject {
+        val o = JSONObject(text)
+        if (o.optString("remark").contains("error")) error(o.optString("remark"))
+        o.getJSONArray("elements")
+        return o
     }
 
     /** Turns OpenStreetMap's answer into a byte per patch. */

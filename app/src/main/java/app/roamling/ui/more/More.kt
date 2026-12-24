@@ -94,10 +94,30 @@ fun ShopPage(d: Data, nav: Nav) {
                 c.write { if (buy(th.id)) say(tr("Куплено: ${th.name}", "Bought: ${th.name}")) } } }
         }
         Text(when (tab) {
-            0 -> tr("Шишки дают за новые клочки, нюх, зов дня и задания. За шаги – нет: шаги растят попутчиков.", "Cones come for new patches, scents, the day's wish and tasks. Not for steps: steps grow the companions.")
+            0 -> tr("Здесь то, что пригодится в пути.", "Things that come in handy on the way.")
             1 -> tr("Снаряжение ускоряет рост в свою погоду. Надевается в карточке попутчика, одна вещь на одного. Купленное для погоды можно дважды подшить – растят ещё быстрее.", "Gear speeds growth in its weather. Put it on in a companion's card, one piece each. A weather piece can be sewn up twice – it grows them faster still.")
             else -> tr("Вещи для логова под старым дубом. Свайп влево на привале – и они там.", "Things for the den under the old oak. Swipe left on the rest stop to see them.")
         }, style = T.small, modifier = Modifier.padding(top = 10.dp))
+        // where cones come from (#52)
+        var how by remember { mutableStateOf(false) }
+        Ghost(tr("Где взять шишки", "Where cones come from"), Modifier.fillMaxWidth().padding(top = 8.dp), small = true) { how = true }
+        if (how) app.roamling.ui.components.Popup({ how = false }) {
+            Text(tr("Где взять шишки", "Where cones come from"), style = T.h2)
+            val k = app.roamling.domain.Cones
+            listOf(
+                tr("Задание дня", "A daily task") to "10", tr("Задание недели", "A weekly task") to "30", tr("Находка по нюху", "A find by scent") to "8", tr("Зов дня", "Today's wish") to "5",
+                tr("Прогулки день за днём (от ${k.STREAK_M.toInt()} м)", "Walks day after day (from ${k.STREAK_M.toInt()} m)") to "1–${k.STREAK_MAX}",
+                tr("Долгая прогулка: 3, 5, 10 км", "A long walk: 3, 5, 10 km") to k.LONG.runningFold(0) { a, b -> a + b.second }.drop(1).joinToString(" / "),
+                tr("Каждые ${k.PATCHES} новых клочков", "Every ${k.PATCHES} new patches") to "1", tr("Каждые ${k.ROUND} знакомых клочков за день", "Every ${k.ROUND} known patches in a day") to "1",
+                tr("Новый район", "A new district") to "${k.DISTRICT}", tr("Печать района", "A district's seal") to "50", tr("Конец радуги", "The rainbow's end") to "10",
+                tr("Подарок за цель шагов", "The step goal's gift") to "3", tr("Попутчик, живущий на карте (раз в неделю)", "A companion living on the map (weekly)") to "8–16",
+            ).forEach { (what, n) ->
+                Row(Modifier.fillMaxWidth().padding(top = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(what, style = T.small.copy(color = C.ink), modifier = Modifier.weight(1f).padding(end = 8.dp)); Ico("cone", 16.dp); Text(" $n", style = T.smallB)
+                }
+            }
+            Btn(tr("Понятно", "OK"), Modifier.fillMaxWidth().padding(top = 14.dp)) { how = false }
+        }
         wares.chunked(2).forEach { row ->
             Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 row.forEach { w -> WareCard(w, d.cones, Modifier.weight(1f)) }
@@ -130,7 +150,7 @@ fun SettingsPage(d: Data, nav: Nav) {
     val hcLauncher = androidx.activity.compose.rememberLauncherForActivityResult(HealthSteps.requestContract()) { granted ->
         scope.launch { c.settings.update { it.copy(health = HealthSteps.READ in granted) }; c.syncHealth() }
     }
-    var tab by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
+    var tab by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(app.roamling.ui.Start.sub.also { app.roamling.ui.Start.sub = 0 }) }
     // moving to another phone: everything into one file, and back
     val exportFile = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -229,6 +249,27 @@ fun SettingsPage(d: Data, nav: Nav) {
                 Segments(listOf(tr("Густой", "Thick"), tr("Обычный", "Usual"), tr("Лёгкий", "Light"), tr("Дымка", "Haze")),
                     fogs.indexOfFirst { kotlin.math.abs(it - d.s.fog) < .01f }.coerceAtLeast(0)) { i -> c.write { settings.update { it.copy(fog = fogs[i]) } } }
                 Text(tr("Чем легче туман, тем лучше видны улицы под ним. Пройденное открыто всегда.", "The lighter the fog, the better the streets under it show. What you've walked is always clear."), style = T.small, modifier = Modifier.padding(top = 4.dp))
+                // its colour (#55)
+                Text(tr("Цвет тумана", "The fog's colour"), style = T.bodyB, modifier = Modifier.padding(top = 12.dp))
+                val tint = app.roamling.domain.FogTint.of(d.s.fogTint)
+                app.roamling.domain.FogTint.entries.chunked(3).forEach { row ->
+                    Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        row.forEach { t ->
+                            val owned = t.owned(d.s.owned)
+                            Column(Modifier.weight(1f).card(edge = if (t == tint) C.acc else null).clickable {
+                                c.write { if (tint(t)) { if (!owned) say(tr("Туман теперь ${t.ru.lowercase()}", "The fog is ${t.en.lowercase()} now")) } else say(tr("Не хватает шишек: нужно ${t.price}", "Not enough cones: it takes ${t.price}")) }
+                            }.padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Box(Modifier.fillMaxWidth().height(34.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(6.dp)).background(androidx.compose.ui.graphics.Color((if (C.dark) t.night else t.day) or 0xFF000000)))
+                                Text(t.title, style = T.smallB, maxLines = 1, modifier = Modifier.padding(top = 4.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (t == tint) Text(tr("выбран", "chosen"), style = T.tiny.copy(color = C.acc))
+                                    else if (owned) Text(tr("есть", "yours"), style = T.tiny)
+                                    else { Ico("cone", 14.dp); Text(" ${t.price}", style = T.tiny) }
+                                }
+                            }
+                        }
+                    }
+                }
                 Section(tr("Язык", "Language"))
                 val langs = listOf("", "ru", "en")
                 Segments(listOf(tr("Как в системе", "System"), "Русский", "English"), langs.indexOf(currentLanguage()).coerceAtLeast(0)) { setLanguage(langs[it]) }
@@ -270,7 +311,7 @@ private fun Setting(icon: String, title: String, sub: String?, control: @Composa
 
 /** An on/off switch drawn like a little lever. */
 @Composable
-private fun Toggle(on: Boolean, onClick: () -> Unit) {
+internal fun Toggle(on: Boolean, onClick: () -> Unit) {
     Box(Modifier.size(width = 50.dp, height = 28.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(50)).background(if (on) C.acc else C.track)
         .border(1.5.dp, C.frame, androidx.compose.foundation.shape.RoundedCornerShape(50)).clickable(onClick = onClick).padding(3.dp),
         contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart) {
